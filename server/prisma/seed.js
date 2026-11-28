@@ -7,12 +7,14 @@
 require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
 const { seedDemoGp } = require('../src/utils/demoSeed');
+const { ensureSuperAdminExists } = require('../src/utils/mainAdmin');
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('🌱 Starting JalSetu Database Seed (forceReset: true)...\n');
-  const { gp, adminUser, workerUser, mainAdminUser } = await seedDemoGp(prisma, { forceReset: true });
+  const mainAdminUser = await ensureSuperAdminExists();
+  const { gp, adminUser, workerUser } = await seedDemoGp(prisma, { forceReset: true });
 
   const totalAssetsCount = await prisma.asset.count({ where: { gpId: gp.id } });
   const faultyAssetsCount = await prisma.asset.count({ where: { gpId: gp.id, status: 'FAULTY' } });

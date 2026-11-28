@@ -4,7 +4,11 @@ node_modules/
 # Environment files (exclude all .env and .env.* while preserving .env.example)
 .env
 .env.*
+*.env
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 
 # Logs
 *.log
@@ -27,6 +31,7 @@ web-build/
 
 # OS & Editor
 .DS_Store
+**/.DS_Store
+*/.DS_Store
 Thumbs.db
-
-Thumbs.db
+**/Thumbs.db

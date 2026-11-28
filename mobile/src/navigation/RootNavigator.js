@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../store/authStore';
 import LoginScreen from '../screens/LoginScreen';
@@ -11,6 +11,14 @@ import WorkerTabs from './WorkerTabs';
 import ManageWorkersScreen from '../screens/ManageWorkersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import { colors } from '../theme';
+import {
+  requestNotificationPermissions,
+  registerNotificationNavigation,
+  startAlertPolling,
+  stopAlertPolling,
+} from '../services/notificationService';
+
+export const navigationRef = createNavigationContainerRef();
 
 const Stack = createNativeStackNavigator();
 
@@ -19,10 +27,27 @@ export default function RootNavigator() {
   const loading = useAuthStore((state) => state.loading);
   const restore = useAuthStore((state) => state.restore);
 
-  // Restore stored session once when RootNavigator mounts
+  // Restore stored session and setup notification permissions & deep-linking
   useEffect(() => {
     restore();
+    requestNotificationPermissions();
+    const unsubscribe = registerNotificationNavigation(navigationRef);
+    return () => {
+      unsubscribe?.();
+    };
   }, []);
+
+  // Background alert polling for remote events (e.g. worker reporting fault on site)
+  useEffect(() => {
+    if (user) {
+      startAlertPolling();
+    } else {
+      stopAlertPolling();
+    }
+    return () => {
+      stopAlertPolling();
+    };
+  }, [user]);
 
   // Show centered loading spinner while checking persisted token
   if (loading) {
@@ -45,7 +70,7 @@ export default function RootNavigator() {
   );
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {!user ? (
           <>

@@ -27,6 +27,7 @@ import StatusBadge from '../components/StatusBadge';
 import DetailRow from '../components/DetailRow';
 import TimelineItem from '../components/TimelineItem';
 import EmptyState from '../components/EmptyState';
+import { setActiveScreen, clearActiveScreen } from '../services/notificationService';
 import {
   statusTone,
   typeIcon,
@@ -181,10 +182,14 @@ export default function AssetDetailScreen({ route, navigation }) {
   // Focus effect: fetch on first focus and refocus (e.g. after editing)
   useFocusEffect(
     useCallback(() => {
+      setActiveScreen('AssetDetail', { id });
       if (!deletedRef.current) {
         fetchAsset();
       }
-    }, [fetchAsset])
+      return () => {
+        clearActiveScreen();
+      };
+    }, [fetchAsset, id])
   );
 
   const handleRefresh = () => {

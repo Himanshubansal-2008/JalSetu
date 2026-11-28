@@ -13,9 +13,10 @@ import {
   TouchableOpacity,
   RefreshControl,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient, { getErrorMessage } from '../api/apiClient';
@@ -155,8 +156,14 @@ export default function MainAdminPanchayatsScreen({ navigation }) {
     );
   };
 
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
+  );
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
       {/* Header */}
@@ -256,7 +263,7 @@ export default function MainAdminPanchayatsScreen({ navigation }) {
         onApproveSuccess={() => fetchGps({ isRefresh: true })}
         navigation={navigation}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

@@ -280,6 +280,8 @@ async function getGpById(req, res, next) {
             amountPaise: true,
             month: true,
           },
+          take: 50,
+          orderBy: { createdAt: 'desc' },
         },
       },
     });
@@ -298,9 +300,18 @@ async function getGpById(req, res, next) {
 
     const lowStockItems = gp.items.filter((i) => i.quantity <= i.reorderLevel);
 
-    const paidBills = gp.bills.filter((b) => b.status === 'PAID');
-    const totalCollectedPaise = paidBills.reduce((acc, b) => acc + (b.amountPaise || 0), 0);
-    const pendingBillsCount = gp.bills.filter((b) => b.status === 'PENDING').length;
+    const [paidBillsSum, pendingBillsCountAgg] = await Promise.all([
+      prisma.bill.aggregate({
+        where: { gpId: id, status: 'PAID' },
+        _sum: { amountPaise: true },
+      }),
+      prisma.bill.count({
+        where: { gpId: id, status: 'PENDING' },
+      }),
+    ]);
+
+    const totalCollectedPaise = paidBillsSum._sum.amountPaise || 0;
+    const pendingBillsCount = pendingBillsCountAgg;
 
     const detailedGp = {
       id: gp.id,

@@ -10,6 +10,7 @@ const {
   editBill,
   cancelBill,
   waiveBill,
+  reopenBill,
 } = require('../controllers/billController');
 
 const router = express.Router();
@@ -36,6 +37,9 @@ router.patch('/:id', editBill);
 // Cancel / Waive Pending Bill: POST /api/bills/:id/cancel & /api/bills/:id/waive
 router.post('/:id/cancel', cancelBill);
 router.post('/:id/waive', waiveBill);
+
+// Reopen Cancelled/Waived Bill: POST /api/bills/:id/reopen
+router.post('/:id/reopen', reopenBill);
 
 // Atomic Bill Payment: POST /api/bills/:id/pay
 router.post('/:id/pay', payBill);

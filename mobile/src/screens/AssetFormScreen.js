@@ -18,9 +18,9 @@ import {
   TouchableOpacity,
   Linking,
   Modal,
-  SafeAreaView,
   Image,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
@@ -43,6 +43,8 @@ import { pickAndCompressPhoto, uploadToCloudinary } from '../utils/photoHelper';
 import { todayString } from '../utils/dateUtil';
 import { ASSET_TYPES, ASSET_STATUSES, typeLabel } from '../utils/assetUtil';
 import { strings } from '../strings';
+import { saveDraft, loadDraft, clearDraft } from '../utils/storage';
+import { notifyAssetFault } from '../services/notificationService';
 import { colors, spacing, radius } from '../theme';
 
 function hasUnsavedChanges(form, base) {
@@ -145,8 +147,31 @@ export default function AssetFormScreen({ route, navigation }) {
   useEffect(() => {
     if (isEdit) {
       loadExistingAsset();
+    } else {
+      loadDraft('new_asset').then((saved) => {
+        if (saved?.data && (saved.data.name || saved.data.type || saved.data.notes)) {
+          Alert.alert(
+            'Restore Unsaved Draft?',
+            `You have an unsaved draft${saved.data.name ? ` for "${saved.data.name}"` : ''}. Would you like to restore it?`,
+            [
+              {
+                text: 'Discard',
+                style: 'destructive',
+                onPress: () => clearDraft('new_asset'),
+              },
+              {
+                text: 'Restore',
+                onPress: () => {
+                  setForm((prev) => ({ ...prev, ...saved.data }));
+                  setInfoMessage('Restored draft from local storage');
+                },
+              },
+            ]
+          );
+        }
+      });
     }
-  }, [assetId]);
+  }, [assetId, isEdit]);
 
   // Unsaved changes guard
   useEffect(() => {
@@ -172,7 +197,10 @@ export default function AssetFormScreen({ route, navigation }) {
           {
             text: strings.discard,
             style: 'destructive',
-            onPress: () => navigation.dispatch(e.data.action),
+            onPress: () => {
+              if (!isEdit) clearDraft('new_asset');
+              navigation.dispatch(e.data.action);
+            },
           },
         ]
       );
@@ -181,9 +209,15 @@ export default function AssetFormScreen({ route, navigation }) {
     return unsubscribe;
   }, [navigation, form, original, isEdit]);
 
-  // Field change helpers
+  // Field change helpers with automatic local draft persistence
   const updateField = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (!isEdit) {
+        saveDraft('new_asset', next);
+      }
+      return next;
+    });
     setSubmitError('');
     setInfoMessage('');
     if (errors[field]) {
@@ -196,7 +230,13 @@ export default function AssetFormScreen({ route, navigation }) {
   };
 
   const updateCoords = (latStr, lngStr) => {
-    setForm((prev) => ({ ...prev, lat: latStr, lng: lngStr }));
+    setForm((prev) => {
+      const next = { ...prev, lat: latStr, lng: lngStr };
+      if (!isEdit) {
+        saveDraft('new_asset', next);
+      }
+      return next;
+    });
     setSubmitError('');
     setInfoMessage('');
     setErrors((prev) => {
@@ -455,6 +495,13 @@ export default function AssetFormScreen({ route, navigation }) {
       try {
         await apiClient.patch(`/assets/${assetId}`, payload);
         saveSuccessRef.current = true;
+        if (payload.status === 'FAULTY') {
+          notifyAssetFault({
+            assetId,
+            assetName: form.name,
+            reason: form.statusNote || 'Asset status updated to faulty',
+          });
+        }
         navigation.goBack();
       } catch (err) {
         if (err?.response?.status === 401) {
@@ -469,8 +516,17 @@ export default function AssetFormScreen({ route, navigation }) {
       const payload = buildCreatePayload(form);
       setSubmitting(true);
       try {
-        await apiClient.post('/assets', payload);
+        const res = await apiClient.post('/assets', payload);
         saveSuccessRef.current = true;
+        clearDraft('new_asset');
+        const createdId = res.data?.asset?.id;
+        if (payload.status === 'FAULTY' && createdId) {
+          notifyAssetFault({
+            assetId: createdId,
+            assetName: form.name,
+            reason: form.statusNote || 'Newly created asset is faulty',
+          });
+        }
         navigation.goBack();
       } catch (err) {
         if (err?.response?.status === 401) {

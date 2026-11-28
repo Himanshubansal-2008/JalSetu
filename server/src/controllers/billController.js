@@ -39,7 +39,7 @@ async function listBills(req, res, next) {
 
     if (status && status.trim() !== '') {
       const s = status.trim().toUpperCase();
-      if (s === 'PENDING' || s === 'PAID') {
+      if (s === 'PENDING' || s === 'PAID' || s === 'CANCELLED' || s === 'WAIVED') {
         where.status = s;
       }
     }
@@ -99,6 +99,7 @@ async function listBills(req, res, next) {
       bills,
       total,
       page: isPaginated ? page : 1,
+      limit: isPaginated ? limit : total,
       totalPages,
     });
   } catch (err) {
@@ -157,12 +158,15 @@ async function getDuesSummary(req, res, next) {
     for (const group of grouped) {
       const sum = group._sum.amountPaise || 0;
       const count = group._count.id || 0;
-      totalBilledPaise += sum;
-      totalBillsCount += count;
+      // Exclude CANCELLED and WAIVED bills from active totalBilledPaise and totalBillsCount
       if (group.status === 'PAID') {
+        totalBilledPaise += sum;
+        totalBillsCount += count;
         totalCollectedPaise += sum;
         paidBillsCount += count;
       } else if (group.status === 'PENDING') {
+        totalBilledPaise += sum;
+        totalBillsCount += count;
         totalPendingPaise += sum;
         pendingBillsCount += count;
       }
@@ -467,6 +471,29 @@ async function unpayBill(req, res, next) {
 
     const { id } = req.params;
 
+    const rawReason =
+      req.body?.reason !== undefined
+        ? req.body.reason
+        : req.body?.voidReason !== undefined
+        ? req.body.voidReason
+        : req.query?.reason !== undefined
+        ? req.query.reason
+        : req.query?.voidReason;
+
+    let cleanReason = null;
+    if (rawReason !== undefined && rawReason !== null) {
+      if (typeof rawReason !== 'string') {
+        return res.status(400).json({ error: 'reason must be a string' });
+      }
+      const trimmed = rawReason.trim();
+      if (trimmed.length > 300) {
+        return res.status(400).json({ error: 'reason cannot exceed 300 characters' });
+      }
+      if (trimmed.length > 0) {
+        cleanReason = trimmed;
+      }
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       const bill = await tx.bill.findFirst({
         where: {
@@ -497,16 +524,21 @@ async function unpayBill(req, res, next) {
         },
       });
 
+      const formattedVoidReason = cleanReason
+        ? `${cleanReason} (reversed bill #${bill.id})`
+        : `Bill payment reversed (bill #${bill.id})`;
+
       await tx.ledgerEntry.updateMany({
         where: {
           billId: bill.id,
           gpId: req.user.gpId,
         },
         data: {
+          billId: null,
           voided: true,
           voidedAt: new Date(),
           voidedById: req.user.id,
-          voidReason: 'Bill payment reversed',
+          voidReason: formattedVoidReason,
         },
       });
 
@@ -725,6 +757,69 @@ async function waiveBill(req, res, next) {
   }
 }
 
+/**
+ * Reopen Cancelled or Waived Bill (POST /api/bills/:id/reopen) - Admin only
+ * Reverts a CANCELLED or WAIVED bill back to PENDING.
+ */
+async function reopenBill(req, res, next) {
+  try {
+    const idParsed = idParamSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      return res.status(400).json({ error: idParsed.error.issues[0].message });
+    }
+
+    const bill = await prisma.bill.findFirst({
+      where: {
+        id: req.params.id,
+        gpId: req.user.gpId,
+      },
+      include: {
+        consumer: true,
+      },
+    });
+
+    if (!bill) {
+      return res.status(404).json({ error: 'Bill not found' });
+    }
+
+    if (!bill.consumer || !bill.consumer.isActive) {
+      return res.status(400).json({ error: 'Cannot reopen a bill for a deactivated consumer' });
+    }
+
+    if (bill.status !== 'CANCELLED' && bill.status !== 'WAIVED') {
+      return res.status(400).json({
+        error: `Only cancelled or waived bills can be reopened (current status: ${bill.status})`,
+      });
+    }
+
+    const updated = await prisma.bill.update({
+      where: { id: bill.id },
+      data: {
+        status: 'PENDING',
+        cancelReason: null,
+      },
+      include: {
+        consumer: {
+          select: {
+            id: true,
+            name: true,
+            houseNumber: true,
+            phone: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    return res.status(200).json({
+      message: 'Bill reopened successfully',
+      bill: updated,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   listBills,
   getDuesSummary,
@@ -735,4 +830,5 @@ module.exports = {
   editBill,
   cancelBill,
   waiveBill,
+  reopenBill,
 };

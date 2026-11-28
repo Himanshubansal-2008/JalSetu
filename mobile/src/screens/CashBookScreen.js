@@ -121,7 +121,10 @@ export default function CashBookScreen({ route, navigation }) {
       setError('');
 
       try {
-        const params = {};
+        const params = {
+          page: 1,
+          limit: 100,
+        };
         if (periodMode === 'MONTH') {
           params.month = selectedMonth;
         } else {
@@ -208,8 +211,8 @@ export default function CashBookScreen({ route, navigation }) {
 
   const handleSaveOpeningBalance = async () => {
     const num = parseFloat(obInputRupees);
-    if (isNaN(num) || num < 0) {
-      setObError('Please enter a valid non-negative amount in ₹');
+    if (isNaN(num)) {
+      setObError('Please enter a valid amount in ₹ (positive, zero, or negative)');
       return;
     }
     const paise = Math.round(num * 100);
@@ -390,13 +393,17 @@ export default function CashBookScreen({ route, navigation }) {
         ) : (
           entries.map((entry) => {
             const isReceipt = entry.type === 'RECEIPT';
+            const isVoided = Boolean(entry.voided || entry.status === 'VOIDED');
             const displayDate =
               formatDisplay(entry.date) || isoToDateString(entry.date);
 
             return (
               <TouchableOpacity
                 key={entry.id}
-                style={styles.entryRowCard}
+                style={[
+                  styles.entryRowCard,
+                  isVoided && styles.entryRowCardVoided,
+                ]}
                 onPress={() =>
                   navigation.navigate('LedgerEntryDetail', {
                     id: entry.id,
@@ -405,7 +412,7 @@ export default function CashBookScreen({ route, navigation }) {
                 }
                 activeOpacity={0.7}
               >
-                {/* Top Row: Date & Running Balance */}
+                {/* Top Row: Date & Running Balance / VOIDED badge */}
                 <View style={styles.entryRowTop}>
                   <View style={styles.entryDateChip}>
                     <Ionicons
@@ -417,14 +424,25 @@ export default function CashBookScreen({ route, navigation }) {
                     <Text style={styles.entryDateText}>{displayDate}</Text>
                   </View>
 
-                  <View style={styles.runningBalanceBadge}>
-                    <Text style={styles.runningBalanceText}>
-                      {strings.runningBalancePrefix}{' '}
-                      <Text style={{ fontWeight: '700' }}>
-                        {formatPaiseToRupees(entry.runningBalancePaise)}
+                  {isVoided ? (
+                    <View style={styles.voidedRowBadges}>
+                      <View style={styles.voidedBadge}>
+                        <Text style={styles.voidedBadgeText}>VOIDED</Text>
+                      </View>
+                      <View style={styles.voidedBalanceBadge}>
+                        <Text style={styles.voidedBalanceText}>Excluded from balance</Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.runningBalanceBadge}>
+                      <Text style={styles.runningBalanceText}>
+                        {strings.runningBalancePrefix}{' '}
+                        <Text style={{ fontWeight: '700' }}>
+                          {formatPaiseToRupees(entry.runningBalancePaise)}
+                        </Text>
                       </Text>
-                    </Text>
-                  </View>
+                    </View>
+                  )}
                 </View>
 
                 {/* Main Row: Category, Icon, Mode, and Amount */}
@@ -433,21 +451,40 @@ export default function CashBookScreen({ route, navigation }) {
                     <View
                       style={[
                         styles.entryTypeCircle,
-                        {
-                          backgroundColor: isReceipt
-                            ? tones.success.bg
-                            : tones.danger.bg,
-                        },
+                        isVoided
+                          ? styles.entryTypeCircleVoided
+                          : {
+                              backgroundColor: isReceipt
+                                ? tones.success.bg
+                                : tones.danger.bg,
+                            },
                       ]}
                     >
                       <Ionicons
-                        name={isReceipt ? 'arrow-down' : 'arrow-up'}
+                        name={
+                          isVoided
+                            ? 'close'
+                            : isReceipt
+                            ? 'arrow-down'
+                            : 'arrow-up'
+                        }
                         size={14}
-                        color={isReceipt ? tones.success.fg : tones.danger.fg}
+                        color={
+                          isVoided
+                            ? colors.muted
+                            : isReceipt
+                            ? tones.success.fg
+                            : tones.danger.fg
+                        }
                       />
                     </View>
                     <View style={styles.entryCategoryWrapper}>
-                      <Text style={styles.entryCategoryText}>
+                      <Text
+                        style={[
+                          styles.entryCategoryText,
+                          isVoided && styles.entryCategoryTextVoided,
+                        ]}
+                      >
                         {entry.category}
                       </Text>
                       {entry.mode ? (
@@ -464,14 +501,16 @@ export default function CashBookScreen({ route, navigation }) {
                     <Text
                       style={[
                         styles.entryAmountText,
-                        {
-                          color: isReceipt
-                            ? tones.success.fg
-                            : tones.danger.fg,
-                        },
+                        isVoided
+                          ? styles.entryAmountTextVoided
+                          : {
+                              color: isReceipt
+                                ? tones.success.fg
+                                : tones.danger.fg,
+                            },
                       ]}
                     >
-                      {isReceipt ? '+' : '-'}
+                      {isVoided ? '' : isReceipt ? '+' : '-'}
                       {formatPaiseToRupees(entry.amountPaise || entry.amount)}
                     </Text>
                     <Ionicons
@@ -483,9 +522,23 @@ export default function CashBookScreen({ route, navigation }) {
                   </View>
                 </View>
 
-                {/* Sub details: Linked Asset, Reference, Description */}
-                {(entry.asset || entry.reference || entry.description) && (
+                {/* Sub details: Linked Asset, Reference, Description, Void Reason */}
+                {(entry.asset || entry.reference || entry.description || (isVoided && entry.voidReason)) && (
                   <View style={styles.entrySubDetails}>
+                    {isVoided && entry.voidReason ? (
+                      <View style={styles.voidReasonSubRow}>
+                        <Ionicons
+                          name="information-circle-outline"
+                          size={12}
+                          color={tones.danger.fg}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={styles.voidReasonSubText}>
+                          Reason: {entry.voidReason}
+                        </Text>
+                      </View>
+                    ) : null}
+
                     {entry.asset ? (
                       <View style={styles.subDetailItem}>
                         <Ionicons
@@ -1098,5 +1151,63 @@ const styles = StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.6,
+  },
+  entryRowCardVoided: {
+    backgroundColor: '#F9F9F9',
+    borderColor: '#E5E7EB',
+    opacity: 0.85,
+  },
+  voidedRowBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  voidedBadge: {
+    backgroundColor: tones.danger.bg,
+    borderWidth: 1,
+    borderColor: tones.danger.fg,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
+  },
+  voidedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: tones.danger.fg,
+  },
+  voidedBalanceBadge: {
+    backgroundColor: '#EEEEEE',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
+  },
+  voidedBalanceText: {
+    fontSize: 11,
+    color: colors.muted,
+    fontStyle: 'italic',
+  },
+  entryTypeCircleVoided: {
+    backgroundColor: '#EEEEEE',
+  },
+  entryCategoryTextVoided: {
+    color: colors.muted,
+    textDecorationLine: 'line-through',
+  },
+  entryAmountTextVoided: {
+    textDecorationLine: 'line-through',
+    color: colors.muted,
+  },
+  voidReasonSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.danger.bg,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  voidReasonSubText: {
+    fontSize: 11,
+    color: tones.danger.fg,
+    fontWeight: '500',
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import FormField from '../components/FormField';
 import PrimaryButton from '../components/PrimaryButton';
 import { useAuthStore } from '../store/authStore';
-import { getErrorMessage } from '../api/apiClient';
+import apiClient, { getErrorMessage } from '../api/apiClient';
 import { strings } from '../strings';
 import { colors, tones, radius, spacing } from '../theme';
 
@@ -24,6 +24,27 @@ export default function LoginScreen({ navigation }) {
   const [passwordError, setPasswordError] = useState('');
   const [apiError, setApiError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Default to false until explicitly confirmed by backend /auth/demo-status
+  const [demoModeEnabled, setDemoModeEnabled] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    apiClient
+      .get('/auth/demo-status')
+      .then((res) => {
+        if (isMounted && res.data?.demoModeEnabled !== undefined) {
+          setDemoModeEnabled(Boolean(res.data.demoModeEnabled));
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setDemoModeEnabled(false);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Demo Login states (GP Admin and Field Worker only)
   const [demoRoleLoading, setDemoRoleLoading] = useState(null); // 'admin' | 'worker' | null
@@ -148,61 +169,61 @@ export default function LoginScreen({ navigation }) {
           disabled={isAnyLoading}
         />
 
-        {/* Demo Access Section */}
-        <View style={styles.demoSection}>
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>QUICK DEMO ACCESS</Text>
-            <View style={styles.dividerLine} />
-          </View>
-
-          {demoRoleLoading ? (
-            <View style={styles.demoLoadingContainer}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={styles.demoLoadingText}>
-                Preparing demo data... (free tier wake-up ~3-5s)
-              </Text>
+        {/* Demo Access Section - Gated by Backend DEMO_MODE */}
+        {demoModeEnabled ? (
+          <View style={styles.demoSection}>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>QUICK DEMO ACCESS</Text>
+              <View style={styles.dividerLine} />
             </View>
-          ) : null}
 
-          {/* 1. Demo GP Admin Button */}
-          <TouchableOpacity
-            style={[
-              styles.demoButton,
-              styles.demoGpAdminButton,
-              isAnyLoading && styles.disabledButton,
-            ]}
-            onPress={() => handleDemoLogin('admin')}
-            disabled={isAnyLoading}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Demo GP Admin"
-          >
-            <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-            <Text style={styles.demoGpAdminButtonText}>
-              {demoRoleLoading === 'admin' ? 'Logging in GP Admin...' : (strings.demoGpAdminLogin || 'Demo GP Admin')}
-            </Text>
-          </TouchableOpacity>
+            {demoRoleLoading ? (
+              <View style={styles.demoLoadingContainer}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={styles.demoLoadingText}>Logging in...</Text>
+              </View>
+            ) : null}
 
-          {/* 2. Demo Worker Button */}
-          <TouchableOpacity
-            style={[
-              styles.demoButton,
-              styles.demoWorkerButton,
-              isAnyLoading && styles.disabledButton,
-            ]}
-            onPress={() => handleDemoLogin('worker')}
-            disabled={isAnyLoading}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Demo Worker"
-          >
-            <Ionicons name="construct-outline" size={18} color={colors.primary} style={{ marginRight: 8 }} />
-            <Text style={styles.demoWorkerButtonText}>
-              {demoRoleLoading === 'worker' ? 'Logging in Worker...' : (strings.demoWorkerLogin || 'Demo Worker')}
-            </Text>
-          </TouchableOpacity>
-        </View>
+            {/* 1. Demo GP Admin Button */}
+            <TouchableOpacity
+              style={[
+                styles.demoButton,
+                styles.demoGpAdminButton,
+                isAnyLoading && styles.disabledButton,
+              ]}
+              onPress={() => handleDemoLogin('admin')}
+              disabled={isAnyLoading}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Demo GP Admin"
+            >
+              <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.demoGpAdminButtonText}>
+                {demoRoleLoading === 'admin' ? 'Logging in GP Admin...' : (strings.demoGpAdminLogin || 'Demo GP Admin')}
+              </Text>
+            </TouchableOpacity>
+
+            {/* 2. Demo Worker Button */}
+            <TouchableOpacity
+              style={[
+                styles.demoButton,
+                styles.demoWorkerButton,
+                isAnyLoading && styles.disabledButton,
+              ]}
+              onPress={() => handleDemoLogin('worker')}
+              disabled={isAnyLoading}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Demo Worker"
+            >
+              <Ionicons name="construct-outline" size={18} color={colors.primary} style={{ marginRight: 8 }} />
+              <Text style={styles.demoWorkerButtonText}>
+                {demoRoleLoading === 'worker' ? 'Logging in Worker...' : (strings.demoWorkerLogin || 'Demo Worker')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <TouchableOpacity
           style={styles.switchButton}
@@ -211,6 +232,18 @@ export default function LoginScreen({ navigation }) {
         >
           <Text style={styles.switchText}>{strings.dontHaveAccount}</Text>
         </TouchableOpacity>
+
+        <View style={styles.workerHelpBox}>
+          <Ionicons
+            name="help-circle-outline"
+            size={15}
+            color={colors.muted}
+            style={{ marginRight: 6, marginTop: 1 }}
+          />
+          <Text style={styles.workerHelpText}>
+            New field worker? Ask your Gram Panchayat to give you your login password.
+          </Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -341,5 +374,21 @@ const styles = StyleSheet.create({
   switchText: {
     color: colors.primary,
     fontSize: 15,
+  },
+  workerHelpBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginTop: 14,
+  },
+  workerHelpText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.muted,
+    lineHeight: 16,
   },
 });

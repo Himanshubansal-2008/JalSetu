@@ -63,7 +63,10 @@ export default function ConsumersScreen({ navigation }) {
       setError('');
 
       try {
-        const params = {};
+        const params = {
+          page: 1,
+          limit: 100,
+        };
         if (search && search.trim()) {
           params.search = search.trim();
         }
@@ -71,7 +74,9 @@ export default function ConsumersScreen({ navigation }) {
         const response = await apiClient.get('/consumers', { params });
         if (currentReqId !== requestIdRef.current) return;
 
-        const data = response.data?.consumers || response.data?.items || [];
+        const data = Array.isArray(response.data)
+          ? response.data
+          : (response.data?.consumers || response.data?.items || []);
         setConsumers(data);
         hasDataRef.current = true;
       } catch (err) {

@@ -22,6 +22,9 @@ import {
   ActivityIndicator,
   Platform,
   StyleSheet,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -50,6 +53,11 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
 
+  // Void entry modal states
+  const [voidModalVisible, setVoidModalVisible] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidError, setVoidError] = useState('');
+
   const isReceipt = entry?.type === 'RECEIPT';
 
   // Dynamic header title
@@ -69,8 +77,12 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
 
     try {
       setError('');
-      const response = await apiClient.get('/finance/entries');
-      const allEntries = response.data?.entries || [];
+      const response = await apiClient.get('/finance/entries', {
+        params: { page: 1, limit: 100 },
+      });
+      const allEntries = Array.isArray(response.data)
+        ? response.data
+        : response.data?.entries || response.data?.items || [];
       const found = allEntries.find((e) => e.id === entryId);
       if (found) {
         setEntry(found);
@@ -132,31 +144,27 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
     });
   };
 
-  // Admin Delete Action
+  // Admin Delete / Void Action
   const handleDelete = () => {
-    if (!entry || entry.isSystem || !isAdmin) return;
+    if (!entry || entry.isSystem || !isAdmin || entry.voided) return;
+    setVoidReason('');
+    setVoidError('');
+    setVoidModalVisible(true);
+  };
 
-    Alert.alert(
-      strings.deleteEntryConfirmTitle,
-      strings.deleteEntryConfirmMessage,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setDeleting(true);
-            try {
-              await apiClient.delete(`/finance/entries/${entry.id}`);
-              navigation.goBack();
-            } catch (err) {
-              setDeleting(false);
-              Alert.alert(strings.deleteFailed, getErrorMessage(err));
-            }
-          },
-        },
-      ]
-    );
+  const handleConfirmVoid = async () => {
+    setDeleting(true);
+    setVoidError('');
+    try {
+      await apiClient.delete(`/finance/entries/${entry.id}`, {
+        data: { voidReason: voidReason.trim() || undefined },
+      });
+      setVoidModalVisible(false);
+      navigation.goBack();
+    } catch (err) {
+      setDeleting(false);
+      setVoidError(getErrorMessage(err, 'Failed to void ledger entry'));
+    }
   };
 
   if (loading) {
@@ -217,37 +225,81 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
         />
       }
     >
+      {/* 0. Voided Notice Banner */}
+      {entry.voided && (
+        <View style={styles.voidedNoticeBanner}>
+          <View style={styles.voidedNoticeHeader}>
+            <Ionicons name="close-circle" size={20} color={tones.danger.fg} />
+            <Text style={styles.voidedNoticeTitle}>This entry has been VOIDED</Text>
+          </View>
+          {entry.voidReason ? (
+            <Text style={styles.voidedReasonText}>
+              Reason: <Text style={{ fontWeight: '600' }}>{entry.voidReason}</Text>
+            </Text>
+          ) : null}
+          {entry.voidedAt ? (
+            <Text style={styles.voidedAtText}>
+              Voided on {formatDisplay(entry.voidedAt) || isoToDateString(entry.voidedAt)}
+            </Text>
+          ) : null}
+        </View>
+      )}
+
       {/* 1. Top Amount & Category Banner Card */}
       <View
         style={[
           styles.amountCard,
-          isReceipt ? styles.amountCardReceipt : styles.amountCardExpense,
+          entry.voided
+            ? styles.amountCardVoided
+            : isReceipt
+            ? styles.amountCardReceipt
+            : styles.amountCardExpense,
         ]}
       >
         <View style={styles.typeBadge}>
           <Ionicons
-            name={isReceipt ? 'arrow-down-circle' : 'arrow-up-circle'}
+            name={
+              entry.voided
+                ? 'close-circle'
+                : isReceipt
+                ? 'arrow-down-circle'
+                : 'arrow-up-circle'
+            }
             size={16}
-            color={isReceipt ? tones.success.fg : tones.danger.fg}
+            color={
+              entry.voided
+                ? colors.muted
+                : isReceipt
+                ? tones.success.fg
+                : tones.danger.fg
+            }
             style={{ marginRight: 4 }}
           />
           <Text
             style={[
               styles.typeBadgeText,
-              { color: isReceipt ? tones.success.fg : tones.danger.fg },
+              {
+                color: entry.voided
+                  ? colors.muted
+                  : isReceipt
+                  ? tones.success.fg
+                  : tones.danger.fg,
+              },
             ]}
           >
-            {isReceipt ? strings.receipt : strings.expense}
+            {entry.voided ? 'VOIDED' : isReceipt ? strings.receipt : strings.expense}
           </Text>
         </View>
 
         <Text
           style={[
             styles.amountText,
-            { color: isReceipt ? tones.success.fg : tones.danger.fg },
+            entry.voided
+              ? styles.amountTextVoided
+              : { color: isReceipt ? tones.success.fg : tones.danger.fg },
           ]}
         >
-          {isReceipt ? '+' : '-'}
+          {entry.voided ? '' : isReceipt ? '+' : '-'}
           {formatPaiseToRupees(amountPaise)}
         </Text>
 
@@ -341,17 +393,27 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
 
         {/* Description / Note */}
         {entry.description ? (
-          <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
+          <View style={[styles.detailRow, { borderBottomWidth: entry.voidReason ? 1 : 0 }]}>
             <Text style={styles.detailLabel}>{strings.descriptionLabel}</Text>
             <Text style={[styles.detailValue, { flex: 1, textAlign: 'right' }]}>
               {entry.description}
             </Text>
           </View>
         ) : null}
+
+        {/* Void Details */}
+        {entry.voided && entry.voidReason ? (
+          <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
+            <Text style={[styles.detailLabel, { color: tones.danger.fg }]}>Void Reason</Text>
+            <Text style={[styles.detailValue, { flex: 1, textAlign: 'right', color: tones.danger.fg }]}>
+              {entry.voidReason}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* 4. Admin Edit & Delete Actions (Locked when isSystem is true) */}
-      {isAdmin && !isSystem && (
+      {/* 4. Admin Edit & Delete Actions (Locked when isSystem or voided is true) */}
+      {isAdmin && !isSystem && !entry.voided && (
         <View style={styles.actionsContainer}>
           {/* Edit Entry */}
           <TouchableOpacity
@@ -369,7 +431,7 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
             <Text style={styles.editButtonText}>{strings.editEntry}</Text>
           </TouchableOpacity>
 
-          {/* Delete Entry */}
+          {/* Delete / Void Entry */}
           <TouchableOpacity
             style={styles.deleteButton}
             onPress={handleDelete}
@@ -387,13 +449,106 @@ export default function LedgerEntryDetailScreen({ route, navigation }) {
                   style={{ marginRight: 8 }}
                 />
                 <Text style={styles.deleteButtonText}>
-                  {strings.deleteEntry}
+                  Void Entry
                 </Text>
               </>
             )}
           </TouchableOpacity>
         </View>
       )}
+
+      {/* Void Reason Modal */}
+      <Modal
+        visible={voidModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setVoidModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            style={styles.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setVoidModalVisible(false)}
+          />
+
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalTitle}>Void Ledger Entry</Text>
+                <Text style={styles.modalSubtitle}>
+                  {entry.category} • {formatPaiseToRupees(amountPaise)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setVoidModalVisible(false)}
+                disabled={deleting}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={22} color={colors.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalBody}>
+              <View style={styles.modalNoticeBanner}>
+                <Ionicons name="alert-circle-outline" size={16} color={tones.danger.fg} />
+                <Text style={styles.modalNoticeText}>
+                  Voiding marks this entry as cancelled and excludes it from running balances and cash book totals.
+                </Text>
+              </View>
+
+              <Text style={styles.modalInputLabel}>
+                Reason for voiding (optional, max 300 characters):
+              </Text>
+              <TextInput
+                style={styles.modalTextArea}
+                value={voidReason}
+                onChangeText={(val) => {
+                  setVoidReason(val);
+                  setVoidError('');
+                }}
+                placeholder="e.g. Duplicate entry, bill reversal, or clerical error"
+                placeholderTextColor={colors.muted}
+                multiline
+                numberOfLines={3}
+                maxLength={300}
+                editable={!deleting}
+              />
+
+              {voidError ? (
+                <View style={styles.modalErrorBox}>
+                  <Ionicons name="alert-circle" size={14} color={tones.danger.fg} />
+                  <Text style={styles.modalErrorText}>{voidError}</Text>
+                </View>
+              ) : null}
+            </View>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setVoidModalVisible(false)}
+                disabled={deleting}
+              >
+                <Text style={styles.modalCancelBtnText}>{strings.cancel || 'Cancel'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={handleConfirmVoid}
+                disabled={deleting}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.modalConfirmBtnText}>Confirm Void</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 }
@@ -610,5 +765,175 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: tones.danger.fg,
+  },
+  voidedNoticeBanner: {
+    backgroundColor: tones.danger.bg,
+    borderWidth: 1,
+    borderColor: tones.danger.fg,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  voidedNoticeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: 4,
+  },
+  voidedNoticeTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: tones.danger.fg,
+  },
+  voidedReasonText: {
+    fontSize: 13,
+    color: tones.danger.fg,
+    marginTop: 2,
+  },
+  voidedAtText: {
+    fontSize: 11,
+    color: colors.muted,
+    marginTop: 2,
+  },
+  amountCardVoided: {
+    backgroundColor: '#F5F5F5',
+    borderColor: colors.border,
+  },
+  amountTextVoided: {
+    textDecorationLine: 'line-through',
+    color: colors.muted,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    padding: spacing.lg,
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: colors.muted,
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    padding: spacing.xs,
+  },
+  modalBody: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  modalNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.danger.bg,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    marginBottom: spacing.md,
+    gap: 6,
+  },
+  modalNoticeText: {
+    fontSize: 12,
+    color: tones.danger.fg,
+    flex: 1,
+    fontWeight: '500',
+  },
+  modalInputLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: 6,
+  },
+  modalTextArea: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    padding: spacing.md,
+    fontSize: 14,
+    color: colors.text,
+    minHeight: 70,
+    textAlignVertical: 'top',
+  },
+  modalErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.danger.bg,
+    padding: spacing.sm,
+    borderRadius: radius.sm,
+    marginTop: spacing.sm,
+    gap: 6,
+  },
+  modalErrorText: {
+    fontSize: 12,
+    color: tones.danger.fg,
+    flex: 1,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: spacing.sm,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+  },
+  modalCancelBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.muted,
+  },
+  modalConfirmBtn: {
+    backgroundColor: colors.danger,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    minWidth: 110,
+    alignItems: 'center',
+  },
+  modalConfirmBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.white,
   },
 });

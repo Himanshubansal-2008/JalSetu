@@ -75,6 +75,7 @@ async function listConsumers(req, res, next) {
       consumers,
       total,
       page: isPaginated ? page : 1,
+      limit: isPaginated ? limit : total,
       totalPages,
     });
   } catch (err) {

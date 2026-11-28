@@ -455,11 +455,11 @@ async function addAssetEvent(req, res, next) {
       },
     });
 
-    const { photo, ...cleanEvent } = event;
+    const { photo: eventPhoto, ...cleanEvent } = event;
     return res.status(201).json({
       event: {
         ...cleanEvent,
-        photoUrl: photo,
+        photoUrl: eventPhoto,
         timestamp: event.createdAt,
         authorName: event.createdBy ? event.createdBy.name : null,
       },

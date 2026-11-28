@@ -30,11 +30,18 @@ import { formatPaiseToRupees } from '../utils/currency';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 import PayBillModal from '../components/PayBillModal';
+import BillActionModal from '../components/BillActionModal';
 import SearchBar from '../components/SearchBar';
 import MetricCard from '../components/MetricCard';
 import ErrorBanner from '../components/ErrorBanner';
 import StatusBadge from '../components/StatusBadge';
 import { generateAndShareBillPdf } from '../utils/billPdf';
+import {
+  notifyBillsGenerated,
+  setActiveScreen,
+  clearActiveScreen,
+} from '../services/notificationService';
+import { savePreference, loadPreference } from '../utils/storage';
 
 // Returns current local month in "YYYY-MM"
 function currentMonthString() {
@@ -99,13 +106,24 @@ export default function BillsScreen({ navigation, route }) {
   const [statusFilter, setStatusFilter] = useState(route?.params?.initialStatus || route?.params?.status || 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Sync if route params change
+  // Sync if route params change, or restore saved filter preference from AsyncStorage
   useEffect(() => {
     const s = route?.params?.initialStatus || route?.params?.status;
     if (s) {
       setStatusFilter(s);
+    } else {
+      loadPreference('bills_status_filter').then((savedFilter) => {
+        if (savedFilter && ['ALL', 'PENDING', 'PAID', 'CANCELLED', 'WAIVED'].includes(savedFilter)) {
+          setStatusFilter(savedFilter);
+        }
+      });
     }
   }, [route?.params?.initialStatus, route?.params?.status]);
+
+  const handleFilterChange = (key) => {
+    setStatusFilter(key);
+    savePreference('bills_status_filter', key);
+  };
 
   // Data states
   const [bills, setBills] = useState([]);
@@ -117,8 +135,11 @@ export default function BillsScreen({ navigation, route }) {
   // Action states
   const [generating, setGenerating] = useState(false);
   const [unpayingBillId, setUnpayingBillId] = useState(null);
+  const [reopeningBillId, setReopeningBillId] = useState(null);
   const [selectedBillForPay, setSelectedBillForPay] = useState(null);
   const [payModalVisible, setPayModalVisible] = useState(false);
+  const [actionBill, setActionBill] = useState(null);
+  const [actionModalMode, setActionModalMode] = useState(null); // 'EDIT' | 'CANCEL' | 'WAIVE'
   const [sharingPdfBillId, setSharingPdfBillId] = useState(null);
 
   const hasDataRef = useRef(false);
@@ -138,7 +159,11 @@ export default function BillsScreen({ navigation, route }) {
       setError('');
 
       try {
-        const billsParams = { month: selectedMonth };
+        const billsParams = {
+          month: selectedMonth,
+          page: 1,
+          limit: 100,
+        };
         if (statusFilter !== 'ALL') {
           billsParams.status = statusFilter;
         }
@@ -153,7 +178,10 @@ export default function BillsScreen({ navigation, route }) {
 
         if (currentReqId !== requestIdRef.current) return;
 
-        setBills(billsRes.data?.bills || billsRes.data?.items || []);
+        const fetchedBills = Array.isArray(billsRes.data)
+          ? billsRes.data
+          : (billsRes.data?.bills || billsRes.data?.items || []);
+        setBills(fetchedBills);
         setSummary(summaryRes.data || null);
         hasDataRef.current = true;
       } catch (err) {
@@ -169,11 +197,15 @@ export default function BillsScreen({ navigation, route }) {
     [selectedMonth, statusFilter, searchQuery]
   );
 
-  // Re-fetch on focus
+  // Re-fetch on focus & suppress redundant notifications while viewing Bills
   useFocusEffect(
     useCallback(() => {
+      setActiveScreen('Bills', { status: statusFilter });
       fetchData();
-    }, [fetchData])
+      return () => {
+        clearActiveScreen();
+      };
+    }, [fetchData, statusFilter])
   );
 
   // Month navigation
@@ -230,6 +262,14 @@ export default function BillsScreen({ navigation, route }) {
         `${createdCount} created, ${skippedCount} skipped`
       );
 
+      // Trigger local notification with deep link to Bills screen
+      if (createdCount > 0) {
+        notifyBillsGenerated({
+          month: formatMonthName(selectedMonth),
+          createdCount,
+        });
+      }
+
       // Refresh list and summary
       await fetchData({ isRefresh: true });
     } catch (err) {
@@ -273,6 +313,32 @@ export default function BillsScreen({ navigation, route }) {
     );
   };
 
+  // Reopen Action for Cancelled or Waived Bill
+  const handleReopenBill = (bill) => {
+    if (!isAdmin) return;
+    Alert.alert(
+      'Reopen Bill',
+      `Reopen bill #${bill.id} for ${bill.consumer?.name || 'this consumer'} (${bill.month})? This will restore it to PENDING status so it can be paid or edited.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reopen Bill',
+          onPress: async () => {
+            setReopeningBillId(bill.id);
+            try {
+              await apiClient.post(`/bills/${bill.id}/reopen`);
+              await fetchData({ isRefresh: true });
+            } catch (err) {
+              Alert.alert('Reopen Failed', getErrorMessage(err));
+            } finally {
+              setReopeningBillId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   // Share Bill / PDF Action
   const handleShareBill = async (bill) => {
     if (sharingPdfBillId) return;
@@ -291,12 +357,19 @@ export default function BillsScreen({ navigation, route }) {
   // Render Bill Card
   const renderBillCard = ({ item }) => {
     const isPaid = item.status === 'PAID';
+    const isPending = item.status === 'PENDING';
+    const isCancelled = item.status === 'CANCELLED';
+    const isWaived = item.status === 'WAIVED';
 
     return (
       <View
         style={[
           styles.billCard,
-          isPaid ? styles.billCardPaid : styles.billCardPending,
+          isPaid
+            ? styles.billCardPaid
+            : isCancelled || isWaived
+            ? styles.billCardInactive
+            : styles.billCardPending,
         ]}
       >
         {/* Top Row: Consumer Name, House Badge, and Amount */}
@@ -320,10 +393,25 @@ export default function BillsScreen({ navigation, route }) {
             ) : null}
           </View>
 
-          <Text style={styles.billAmountText}>
+          <Text
+            style={[
+              styles.billAmountText,
+              (isCancelled || isWaived) && styles.billAmountInactive,
+            ]}
+          >
             {formatPaiseToRupees(item.amountPaise)}
           </Text>
         </View>
+
+        {/* Reason notice if cancelled or waived */}
+        {(isCancelled || isWaived) && item.cancelReason ? (
+          <View style={styles.cancelReasonNotice}>
+            <Ionicons name="information-circle-outline" size={12} color={colors.muted} />
+            <Text style={styles.cancelReasonText} numberOfLines={2}>
+              Reason: {item.cancelReason}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Bottom Row: Status Badge & Payment Action / Share Button */}
         <View style={styles.cardFooterRow}>
@@ -391,6 +479,44 @@ export default function BillsScreen({ navigation, route }) {
                 </TouchableOpacity>
               </View>
             </View>
+          ) : isCancelled || isWaived ? (
+            <View style={styles.inactiveActionRow}>
+              <StatusBadge
+                label={isCancelled ? 'CANCELLED' : 'WAIVED'}
+                tone={isCancelled ? 'neutral' : 'warning'}
+                icon={
+                  <Ionicons
+                    name={isCancelled ? 'close-circle' : 'shield-checkmark'}
+                    size={12}
+                    color={isCancelled ? colors.muted : tones.warning.fg}
+                  />
+                }
+              />
+
+              {isAdmin ? (
+                <TouchableOpacity
+                  style={styles.reopenBtn}
+                  onPress={() => handleReopenBill(item)}
+                  disabled={reopeningBillId === item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reopen Bill"
+                >
+                  {reopeningBillId === item.id ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <>
+                      <Ionicons
+                        name="refresh-outline"
+                        size={13}
+                        color={colors.primary}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text style={styles.reopenBtnText}>Reopen</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              ) : null}
+            </View>
           ) : (
             <View style={styles.pendingActionRow}>
               <StatusBadge
@@ -406,6 +532,49 @@ export default function BillsScreen({ navigation, route }) {
               />
 
               <View style={styles.pendingButtonsRow}>
+                {isAdmin ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.billMiniActionBtn}
+                      onPress={() => {
+                        setActionBill(item);
+                        setActionModalMode('EDIT');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit Bill"
+                    >
+                      <Ionicons name="pencil-outline" size={13} color={colors.primary} />
+                      <Text style={styles.billMiniActionText}>Edit</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.billMiniActionBtn}
+                      onPress={() => {
+                        setActionBill(item);
+                        setActionModalMode('WAIVE');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Waive Bill"
+                    >
+                      <Ionicons name="shield-outline" size={13} color={tones.warning.fg} />
+                      <Text style={[styles.billMiniActionText, { color: tones.warning.fg }]}>Waive</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.billMiniActionBtn}
+                      onPress={() => {
+                        setActionBill(item);
+                        setActionModalMode('CANCEL');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel Bill"
+                    >
+                      <Ionicons name="close-circle-outline" size={13} color={colors.danger} />
+                      <Text style={[styles.billMiniActionText, { color: colors.danger }]}>Cancel</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : null}
+
                 <TouchableOpacity
                   style={styles.shareBtn}
                   onPress={() => handleShareBill(item)}
@@ -577,6 +746,8 @@ export default function BillsScreen({ navigation, route }) {
             { key: 'ALL', label: strings.allFilter || 'All' },
             { key: 'PENDING', label: strings.pendingFilter || 'Pending' },
             { key: 'PAID', label: strings.paidFilter || 'Paid' },
+            { key: 'CANCELLED', label: 'Cancelled' },
+            { key: 'WAIVED', label: 'Waived' },
           ].map((chip) => {
             const isSelected = statusFilter === chip.key;
             return (
@@ -586,7 +757,7 @@ export default function BillsScreen({ navigation, route }) {
                   styles.filterChip,
                   isSelected && styles.filterChipSelected,
                 ]}
-                onPress={() => setStatusFilter(chip.key)}
+                onPress={() => handleFilterChange(chip.key)}
                 activeOpacity={0.8}
               >
                 <Text
@@ -668,6 +839,22 @@ export default function BillsScreen({ navigation, route }) {
         onSuccess={async () => {
           setPayModalVisible(false);
           setSelectedBillForPay(null);
+          await fetchData({ isRefresh: true });
+        }}
+      />
+
+      {/* Edit / Cancel / Waive Bill Modal */}
+      <BillActionModal
+        visible={Boolean(actionModalMode && actionBill)}
+        bill={actionBill}
+        mode={actionModalMode}
+        onClose={() => {
+          setActionModalMode(null);
+          setActionBill(null);
+        }}
+        onSuccess={async () => {
+          setActionModalMode(null);
+          setActionBill(null);
           await fetchData({ isRefresh: true });
         }}
       />
@@ -968,5 +1155,66 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.white,
+  },
+  billCardInactive: {
+    borderLeftWidth: 4,
+    borderLeftColor: colors.muted,
+    backgroundColor: '#FAFAFA',
+  },
+  billAmountInactive: {
+    color: colors.muted,
+    textDecorationLine: 'line-through',
+  },
+  cancelReasonNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: 4,
+    marginTop: spacing.xs,
+  },
+  cancelReasonText: {
+    fontSize: 11,
+    color: colors.muted,
+    flex: 1,
+    fontStyle: 'italic',
+  },
+  inactiveActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reopenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.info.bg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.2)',
+  },
+  reopenBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  billMiniActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 3,
+  },
+  billMiniActionText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
   },
 });

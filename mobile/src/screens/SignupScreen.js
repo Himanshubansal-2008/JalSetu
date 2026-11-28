@@ -108,12 +108,17 @@ export default function SignupScreen({ navigation }) {
             name="information-circle-outline"
             size={18}
             color={tones.info.fg}
-            style={{ marginRight: 8, marginTop: 1 }}
+            style={{ marginRight: 8, marginTop: 2 }}
           />
-          <Text style={styles.noticeText}>
-            {strings.registerGpNotice ||
-              'New Gram Panchayats require administrator approval before first login.'}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.noticeText}>
+              {strings.registerGpNotice ||
+                'New Gram Panchayats require administrator approval before first login.'}
+            </Text>
+            <Text style={styles.workerNoticeText}>
+              New field worker? Ask your Gram Panchayat to create your account and give you your password.
+            </Text>
+          </View>
         </View>
 
         {apiError ? <Text style={styles.apiError}>{apiError}</Text> : null}
@@ -251,11 +256,17 @@ const styles = StyleSheet.create({
     borderColor: '#BAE6FD',
   },
   noticeText: {
-    flex: 1,
     fontSize: 13,
     fontWeight: '600',
     color: tones.info.fg,
     lineHeight: 18,
+  },
+  workerNoticeText: {
+    fontSize: 12,
+    color: tones.info.fg,
+    lineHeight: 16,
+    marginTop: 6,
+    opacity: 0.9,
   },
   apiError: {
     color: colors.danger,

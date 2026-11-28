@@ -111,6 +111,7 @@ async function getDashboard(req, res, next) {
       by: ['type'],
       where: {
         gpId,
+        voided: false,
         date: {
           gte: startDate,
           lte: endDate,

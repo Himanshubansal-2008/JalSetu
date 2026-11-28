@@ -12,7 +12,7 @@
  * - Pulls or updates immediately on navigation back
  */
 
-import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import {
   Alert,
   StyleSheet,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient, { getErrorMessage } from '../api/apiClient';
 import { useAuthStore } from '../store/authStore';
@@ -36,6 +37,7 @@ import EmptyState from '../components/EmptyState';
 import { typeLabel } from '../utils/assetUtil';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
+import { notifyLowStock, setActiveScreen, clearActiveScreen } from '../services/notificationService';
 
 export default function StockTransactionScreen({
   route,
@@ -72,6 +74,17 @@ export default function StockTransactionScreen({
   const mode = propMode || paramMode || 'OUT';
   const isStockIn = mode === 'IN';
 
+  const normUnit = (unit || '').trim().toLowerCase();
+  const isGramsBase = ['grams', 'g', 'gm'].includes(normUnit);
+  const isMlBase = ['ml', 'milliliters'].includes(normUnit);
+  const hasUnitToggle = isGramsBase || isMlBase;
+
+  const [inputUnit, setInputUnit] = useState(() => {
+    if (isGramsBase) return 'g';
+    if (isMlBase) return 'ml';
+    return unit || '';
+  });
+
   // Form states
   const [quantity, setQuantity] = useState('');
   const [quantityTouched, setQuantityTouched] = useState(false);
@@ -96,6 +109,16 @@ export default function StockTransactionScreen({
         : `Use Stock — ${itemName}`,
     });
   }, [navigation, isStockIn, itemName]);
+
+  // Suppress redundant inventory alerts while actively on transaction screen
+  useFocusEffect(
+    useCallback(() => {
+      setActiveScreen('StockTransaction', { itemId });
+      return () => {
+        clearActiveScreen();
+      };
+    }, [itemId])
+  );
 
   // Route / Screen Guard: Non-admins cannot access Stock IN
   if (isStockIn && !isAdmin) {
@@ -137,20 +160,45 @@ export default function StockTransactionScreen({
     }
   }, [isStockIn]);
 
-  // Client-side quantity validation: Number(quantity) > 0 and integer
-  const numQuantity = Number(quantity.trim());
-  const isQuantityValid =
-    quantity.trim() !== '' &&
-    !isNaN(numQuantity) &&
-    numQuantity > 0 &&
-    Number.isInteger(numQuantity);
+  const isConverting =
+    (isGramsBase && inputUnit === 'kg') || (isMlBase && inputUnit === 'L');
 
-  const quantityError =
-    quantityTouched && !isQuantityValid
-      ? !Number.isInteger(numQuantity) && !isNaN(numQuantity) && numQuantity > 0
-        ? 'Quantity must be a whole number'
-        : strings.errQuantityPositive
-      : '';
+  const trimmedQty = quantity.trim();
+  const rawNum = parseFloat(trimmedQty);
+
+  let effectiveQuantity = 0;
+  let isQuantityValid = false;
+  let quantityErrorMsg = '';
+
+  if (trimmedQty !== '' && !isNaN(rawNum) && rawNum > 0) {
+    if (isConverting) {
+      effectiveQuantity = Math.round(rawNum * 1000);
+      if (effectiveQuantity > 0) {
+        isQuantityValid = true;
+      } else {
+        quantityErrorMsg = strings.errQuantityPositive || 'Quantity must be greater than 0';
+      }
+    } else {
+      effectiveQuantity = Number(trimmedQty);
+      if (!Number.isInteger(effectiveQuantity)) {
+        quantityErrorMsg = 'Quantity must be a whole number';
+      } else if (effectiveQuantity <= 0) {
+        quantityErrorMsg = strings.errQuantityPositive || 'Quantity must be greater than 0';
+      } else {
+        isQuantityValid = true;
+      }
+    }
+  } else if (trimmedQty !== '') {
+    quantityErrorMsg = strings.errQuantityPositive || 'Quantity must be greater than 0';
+  }
+
+  // Stock OUT guard: cannot exceed available stock
+  if (!isStockIn && isQuantityValid && effectiveQuantity > availableQuantity) {
+    isQuantityValid = false;
+    quantityErrorMsg = `Cannot exceed available stock (${availableQuantity} ${unit})`;
+  }
+
+  const quantityError = quantityTouched && !isQuantityValid ? quantityErrorMsg : '';
 
   const handleQuantityChange = (val) => {
     setQuantity(val);
@@ -204,16 +252,26 @@ export default function StockTransactionScreen({
       if (isStockIn) {
         // Stock IN: POST /api/inventory/:id/in
         await apiClient.post(`/inventory/${itemId}/in`, {
-          quantity: numQuantity,
+          quantity: effectiveQuantity,
           note: note.trim() || undefined,
         });
       } else {
         // Stock OUT: POST /api/inventory/:id/out
         await apiClient.post(`/inventory/${itemId}/out`, {
-          quantity: numQuantity,
+          quantity: effectiveQuantity,
           note: note.trim() || undefined,
           assetId: selectedAssetId || null,
         });
+
+        const remaining = availableQuantity - effectiveQuantity;
+        if (remaining <= 5) {
+          notifyLowStock({
+            itemId,
+            itemName,
+            remainingQty: remaining,
+            unit,
+          });
+        }
       }
 
       // Success: return to previous screen so useFocusEffect refetches data
@@ -271,12 +329,56 @@ export default function StockTransactionScreen({
           </View>
         </View>
 
-        {/* Quantity Input Field with Adjacent Unit Label */}
+        {/* Quantity Input Field with Adjacent Unit Label & Unit Converter Toggle */}
         <View style={styles.fieldContainer}>
-          <Text style={styles.fieldLabel}>
-            {strings.quantityLabelRequired}{' '}
-            <Text style={styles.requiredAsterisk}>*</Text>
-          </Text>
+          <View style={styles.fieldLabelRow}>
+            <Text style={styles.fieldLabel}>
+              {strings.quantityLabelRequired}{' '}
+              <Text style={styles.requiredAsterisk}>*</Text>
+            </Text>
+
+            {hasUnitToggle ? (
+              <View style={styles.unitToggleRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.unitToggleBtn,
+                    inputUnit === (isGramsBase ? 'g' : 'ml') && styles.unitToggleBtnActive,
+                  ]}
+                  onPress={() => setInputUnit(isGramsBase ? 'g' : 'ml')}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={[
+                      styles.unitToggleText,
+                      inputUnit === (isGramsBase ? 'g' : 'ml') && styles.unitToggleTextActive,
+                    ]}
+                  >
+                    {isGramsBase ? 'g' : 'ml'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.unitToggleBtn,
+                    inputUnit === (isGramsBase ? 'kg' : 'L') && styles.unitToggleBtnActive,
+                  ]}
+                  onPress={() => setInputUnit(isGramsBase ? 'kg' : 'L')}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={[
+                      styles.unitToggleText,
+                      inputUnit === (isGramsBase ? 'kg' : 'L') && styles.unitToggleTextActive,
+                    ]}
+                  >
+                    {isGramsBase ? 'kg' : 'L'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </View>
 
           <View
             style={[
@@ -288,18 +390,26 @@ export default function StockTransactionScreen({
               style={styles.quantityInput}
               value={quantity}
               onChangeText={handleQuantityChange}
-              keyboardType="number-pad"
+              keyboardType={isConverting ? 'decimal-pad' : 'number-pad'}
               placeholder="0"
               placeholderTextColor={colors.muted}
               editable={!submitting}
-              accessibilityLabel={`Quantity in ${unit}`}
+              accessibilityLabel={`Quantity in ${inputUnit || unit}`}
             />
-            {unit ? (
-              <View style={styles.unitBadge}>
-                <Text style={styles.unitBadgeText}>{unit}</Text>
-              </View>
-            ) : null}
+            <View style={styles.unitBadge}>
+              <Text style={styles.unitBadgeText}>{inputUnit || unit}</Text>
+            </View>
           </View>
+
+          {/* Fractional to base integer conversion preview */}
+          {isConverting && isQuantityValid && effectiveQuantity > 0 ? (
+            <View style={styles.conversionPreviewBox}>
+              <Ionicons name="swap-horizontal" size={14} color={colors.primary} />
+              <Text style={styles.conversionPreviewText}>
+                = {effectiveQuantity.toLocaleString('en-IN')} {unit} stored in database
+              </Text>
+            </View>
+          ) : null}
 
           {quantityError ? (
             <Text style={styles.errorText}>{quantityError}</Text>
@@ -764,5 +874,50 @@ const styles = StyleSheet.create({
   assetItemSubtitle: {
     fontSize: 13,
     color: colors.muted,
+  },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.xs,
+  },
+  unitToggleRow: {
+    flexDirection: 'row',
+    backgroundColor: colors.background,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 2,
+  },
+  unitToggleBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.sm - 2,
+  },
+  unitToggleBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  unitToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.muted,
+  },
+  unitToggleTextActive: {
+    color: colors.white,
+  },
+  conversionPreviewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.info.bg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    marginTop: spacing.xs,
+    gap: 6,
+  },
+  conversionPreviewText: {
+    fontSize: 12,
+    color: colors.primary,
+    fontWeight: '600',
   },
 });

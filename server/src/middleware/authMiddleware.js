@@ -12,7 +12,7 @@ const authenticate = async (req, res, next) => {
   let payload;
   try {
     payload = jwt.verify(token, process.env.JWT_SECRET);
-  } catch (err) {
+  } catch (_err) {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
 

@@ -26,6 +26,7 @@ import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 import StatusBadge from '../components/StatusBadge';
 import PayBillModal from '../components/PayBillModal';
+import BillActionModal from '../components/BillActionModal';
 import { generateAndShareBillPdf } from '../utils/billPdf';
 
 // Formats YYYY-MM to readable string e.g. "November 2026"
@@ -71,8 +72,11 @@ export default function ConsumerDetailScreen({ route, navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [unpayingBillId, setUnpayingBillId] = useState(null);
+  const [reopeningBillId, setReopeningBillId] = useState(null);
   const [selectedBillForPay, setSelectedBillForPay] = useState(null);
   const [payModalVisible, setPayModalVisible] = useState(false);
+  const [actionBill, setActionBill] = useState(null);
+  const [actionModalMode, setActionModalMode] = useState(null); // 'EDIT' | 'CANCEL' | 'WAIVE'
   const [sharingPdfBillId, setSharingPdfBillId] = useState(null);
 
   const hasDataRef = useRef(!!initialConsumer);
@@ -191,6 +195,32 @@ export default function ConsumerDetailScreen({ route, navigation }) {
               Alert.alert('Reversal Failed', getErrorMessage(err));
             } finally {
               setUnpayingBillId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // Reopen Action for Cancelled or Waived Bill
+  const handleReopenBill = (bill) => {
+    if (!isAdmin) return;
+    Alert.alert(
+      'Reopen Bill',
+      `Reopen bill #${bill.id} (${bill.month}) for ${consumer?.name || 'this consumer'}? This will restore it to PENDING status so it can be paid or edited.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reopen Bill',
+          onPress: async () => {
+            setReopeningBillId(bill.id);
+            try {
+              await apiClient.post(`/bills/${bill.id}/reopen`);
+              await fetchConsumer({ isRefresh: true });
+            } catch (err) {
+              Alert.alert('Reopen Failed', getErrorMessage(err));
+            } finally {
+              setReopeningBillId(null);
             }
           },
         },
@@ -402,13 +432,20 @@ export default function ConsumerDetailScreen({ route, navigation }) {
           ) : (
             bills.map((bill) => {
               const isPaid = bill.status === 'PAID';
+              const isPending = bill.status === 'PENDING';
+              const isCancelled = bill.status === 'CANCELLED';
+              const isWaived = bill.status === 'WAIVED';
 
               return (
                 <View
                   key={bill.id}
                   style={[
                     styles.billRowCard,
-                    isPaid ? styles.billRowCardPaid : styles.billRowCardPending,
+                    isPaid
+                      ? styles.billRowCardPaid
+                      : isCancelled || isWaived
+                      ? styles.billRowCardInactive
+                      : styles.billRowCardPending,
                   ]}
                 >
                   {/* Top Bill Info Row: Month & Amount */}
@@ -424,12 +461,27 @@ export default function ConsumerDetailScreen({ route, navigation }) {
                       ) : null}
                     </View>
 
-                    <Text style={styles.billAmountText}>
+                    <Text
+                      style={[
+                        styles.billAmountText,
+                        (isCancelled || isWaived) && styles.billAmountInactive,
+                      ]}
+                    >
                       {formatPaiseToRupees(bill.amountPaise)}
                     </Text>
                   </View>
 
-                  {/* Bottom Bill Info Row: Status Pill & Payment Info / Pay Now Button */}
+                  {/* Reason notice if cancelled or waived */}
+                  {(isCancelled || isWaived) && bill.cancelReason ? (
+                    <View style={styles.cancelReasonNotice}>
+                      <Ionicons name="information-circle-outline" size={12} color={colors.muted} />
+                      <Text style={styles.cancelReasonText} numberOfLines={2}>
+                        Reason: {bill.cancelReason}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {/* Bottom Bill Info Row: Status Pill & Actions */}
                   <View style={styles.billBottomRow}>
                     {isPaid ? (
                       <View style={styles.paidInfoRow}>
@@ -500,10 +552,48 @@ export default function ConsumerDetailScreen({ route, navigation }) {
                           </TouchableOpacity>
                         </View>
                       </View>
+                    ) : isCancelled || isWaived ? (
+                      <View style={styles.inactiveActionRow}>
+                        <StatusBadge
+                          label={isCancelled ? 'CANCELLED' : 'WAIVED'}
+                          tone={isCancelled ? 'neutral' : 'warning'}
+                          icon={
+                            <Ionicons
+                              name={isCancelled ? 'close-circle' : 'shield-checkmark'}
+                              size={12}
+                              color={isCancelled ? colors.muted : tones.warning.fg}
+                            />
+                          }
+                        />
+
+                        {isAdmin ? (
+                          <TouchableOpacity
+                            style={styles.reopenBtn}
+                            onPress={() => handleReopenBill(bill)}
+                            disabled={reopeningBillId === bill.id}
+                            accessibilityRole="button"
+                            accessibilityLabel="Reopen Bill"
+                          >
+                            {reopeningBillId === bill.id ? (
+                              <ActivityIndicator size="small" color={colors.primary} />
+                            ) : (
+                              <>
+                                <Ionicons
+                                  name="refresh-outline"
+                                  size={13}
+                                  color={colors.primary}
+                                  style={{ marginRight: 3 }}
+                                />
+                                <Text style={styles.reopenBtnText}>Reopen</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
                     ) : (
                       <View style={styles.pendingActionRow}>
                         <StatusBadge
-                          label="DUE"
+                          label="Pending"
                           tone="danger"
                           icon={
                             <Ionicons
@@ -515,6 +605,49 @@ export default function ConsumerDetailScreen({ route, navigation }) {
                         />
 
                         <View style={styles.pendingButtonsRow}>
+                          {isAdmin ? (
+                            <>
+                              <TouchableOpacity
+                                style={styles.billMiniActionBtn}
+                                onPress={() => {
+                                  setActionBill({ ...bill, consumer });
+                                  setActionModalMode('EDIT');
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Edit Bill"
+                              >
+                                <Ionicons name="pencil-outline" size={13} color={colors.primary} />
+                                <Text style={styles.billMiniActionText}>Edit</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={styles.billMiniActionBtn}
+                                onPress={() => {
+                                  setActionBill({ ...bill, consumer });
+                                  setActionModalMode('WAIVE');
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Waive Bill"
+                              >
+                                <Ionicons name="shield-outline" size={13} color={tones.warning.fg} />
+                                <Text style={[styles.billMiniActionText, { color: tones.warning.fg }]}>Waive</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={styles.billMiniActionBtn}
+                                onPress={() => {
+                                  setActionBill({ ...bill, consumer });
+                                  setActionModalMode('CANCEL');
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Cancel Bill"
+                              >
+                                <Ionicons name="close-circle-outline" size={13} color={colors.danger} />
+                                <Text style={[styles.billMiniActionText, { color: colors.danger }]}>Cancel</Text>
+                              </TouchableOpacity>
+                            </>
+                          ) : null}
+
                           <TouchableOpacity
                             style={styles.shareBtn}
                             onPress={() => handleShareBill(bill)}
@@ -582,6 +715,22 @@ export default function ConsumerDetailScreen({ route, navigation }) {
       onSuccess={async () => {
         setPayModalVisible(false);
         setSelectedBillForPay(null);
+        await fetchConsumer({ isRefresh: true });
+      }}
+    />
+
+    {/* Edit / Cancel / Waive Bill Modal */}
+    <BillActionModal
+      visible={Boolean(actionModalMode && actionBill)}
+      bill={actionBill}
+      mode={actionModalMode}
+      onClose={() => {
+        setActionModalMode(null);
+        setActionBill(null);
+      }}
+      onSuccess={async () => {
+        setActionModalMode(null);
+        setActionBill(null);
         await fetchConsumer({ isRefresh: true });
       }}
     />
@@ -1016,5 +1165,66 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: tones.danger.fg,
+  },
+  billRowCardInactive: {
+    borderLeftWidth: 4,
+    borderLeftColor: colors.muted,
+    backgroundColor: '#FAFAFA',
+  },
+  billAmountInactive: {
+    color: colors.muted,
+    textDecorationLine: 'line-through',
+  },
+  cancelReasonNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: 4,
+    marginTop: spacing.xs,
+  },
+  cancelReasonText: {
+    fontSize: 11,
+    color: colors.muted,
+    flex: 1,
+    fontStyle: 'italic',
+  },
+  inactiveActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reopenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.info.bg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.2)',
+  },
+  reopenBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  billMiniActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 3,
+  },
+  billMiniActionText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
   },
 });

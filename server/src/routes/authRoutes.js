@@ -7,6 +7,7 @@ const {
   login,
   getMe,
   changePassword,
+  getDemoStatus,
 } = require('../controllers/authController');
 
 const router = express.Router();
@@ -17,6 +18,7 @@ router.post('/register', authLimiter, registerGp);
 
 // Demo 1-tap login (Public, rate-limited)
 router.post('/demo-login', authLimiter, demoLogin);
+router.get('/demo-status', getDemoStatus);
 
 // Standard credentials login (Public, rate-limited)
 router.post('/login', authLimiter, login);

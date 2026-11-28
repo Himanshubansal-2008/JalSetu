@@ -12,9 +12,10 @@ import {
   Alert,
   ActivityIndicator,
   StyleSheet,
-  SafeAreaView,
   StatusBar,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '../store/authStore';
 import apiClient, { getErrorMessage } from '../api/apiClient';
@@ -72,8 +73,14 @@ export default function MainAdminProfileScreen({ navigation }) {
     );
   };
 
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
+  );
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
       {/* Header */}
@@ -204,7 +211,7 @@ export default function MainAdminProfileScreen({ navigation }) {
 
         <View style={{ height: spacing.xl * 2 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

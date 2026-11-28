@@ -22,8 +22,9 @@ import {
   Alert,
   StyleSheet,
   StatusBar,
-  SafeAreaView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient, { getErrorMessage } from '../api/apiClient';
@@ -31,6 +32,7 @@ import { useAuthStore } from '../store/authStore';
 import { formatPaiseToRupees } from '../utils/currency';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
+import { setActiveScreen, clearActiveScreen } from '../services/notificationService';
 
 // Formats "YYYY-MM" to readable "November 2026"
 function formatMonthName(monthStr) {
@@ -97,10 +99,14 @@ export default function HomeScreen({ navigation }) {
     []
   );
 
-  // Re-fetch data on screen focus
+  // Re-fetch data on screen focus & track active screen
   useFocusEffect(
     useCallback(() => {
+      setActiveScreen('Home');
       fetchDashboard();
+      return () => {
+        clearActiveScreen();
+      };
     }, [fetchDashboard])
   );
 
@@ -156,8 +162,14 @@ export default function HomeScreen({ navigation }) {
 
   const monthLabel = formatMonthName(dashboard?.month);
 
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
+  );
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
       {/* Top Greeting & Profile Header */}
@@ -1202,14 +1214,14 @@ export default function HomeScreen({ navigation }) {
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.white,
   },
   header: {
     backgroundColor: colors.white,

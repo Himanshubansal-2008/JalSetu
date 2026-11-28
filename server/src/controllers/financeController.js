@@ -138,7 +138,11 @@ async function listLedgerEntries(req, res, next) {
       }
     }
 
-    const rawEntries = await prisma.ledgerEntry.findMany({
+    const { isPaginated, page, limit, skip } = parsePagination(req.query);
+    const total = await prisma.ledgerEntry.count({ where });
+    const totalPages = isPaginated ? (Math.ceil(total / limit) || 1) : 1;
+
+    const findOptions = {
       where,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       include: {
@@ -156,7 +160,14 @@ async function listLedgerEntries(req, res, next) {
           },
         },
       },
-    });
+    };
+
+    if (isPaginated) {
+      findOptions.skip = skip;
+      findOptions.take = limit;
+    }
+
+    const rawEntries = await prisma.ledgerEntry.findMany(findOptions);
 
     const entries = rawEntries.map((e) => {
       const { amount, ...cleanE } = e;
@@ -170,8 +181,12 @@ async function listLedgerEntries(req, res, next) {
     });
 
     return res.status(200).json({
+      items: entries,
       entries,
-      total: entries.length,
+      total,
+      page: isPaginated ? page : 1,
+      limit: isPaginated ? limit : total,
+      totalPages,
     });
   } catch (err) {
     next(err);
@@ -338,7 +353,30 @@ async function deleteLedgerEntry(req, res, next) {
       });
     }
 
-    const voidReason = req.body?.voidReason || req.body?.reason || 'Voided by administrator';
+    const rawReason =
+      req.body?.voidReason !== undefined
+        ? req.body.voidReason
+        : req.body?.reason !== undefined
+        ? req.body.reason
+        : req.query?.voidReason !== undefined
+        ? req.query.voidReason
+        : req.query?.reason !== undefined
+        ? req.query.reason
+        : undefined;
+
+    let voidReason = 'Voided by administrator';
+    if (rawReason !== undefined && rawReason !== null) {
+      if (typeof rawReason !== 'string') {
+        return res.status(400).json({ error: 'voidReason must be a string' });
+      }
+      const trimmed = rawReason.trim();
+      if (trimmed.length > 300) {
+        return res.status(400).json({ error: 'voidReason cannot exceed 300 characters' });
+      }
+      if (trimmed.length > 0) {
+        voidReason = trimmed;
+      }
+    }
 
     const voidedEntry = await prisma.ledgerEntry.update({
       where: { id: existing.id },
@@ -512,6 +550,7 @@ async function getCashBook(req, res, next) {
       entries: paginatedEntries,
       total,
       page: isPaginated ? page : 1,
+      limit: isPaginated ? limit : total,
       totalPages,
     });
   } catch (err) {
@@ -640,30 +679,68 @@ async function getMonthlySummary(req, res, next) {
 // Update GP Opening Balance (PATCH /api/gp/opening-balance) - GP Admin only
 async function updateOpeningBalance(req, res, next) {
   try {
-    const { openingBalancePaise } = req.body;
+    const { openingBalancePaise, reason } = req.body;
     if (
       typeof openingBalancePaise !== 'number' ||
-      !Number.isInteger(openingBalancePaise) ||
-      openingBalancePaise < 0
+      !Number.isInteger(openingBalancePaise)
     ) {
       return res.status(400).json({
-        error: 'openingBalancePaise must be an integer greater than or equal to 0',
+        error: 'openingBalancePaise must be an integer (positive, zero, or negative paise)',
       });
     }
 
-    const updatedGp = await prisma.gramPanchayat.update({
+    let cleanReason = null;
+    if (reason !== undefined && reason !== null) {
+      if (typeof reason !== 'string') {
+        return res.status(400).json({ error: 'reason must be a string' });
+      }
+      const trimmed = reason.trim();
+      if (trimmed.length > 300) {
+        return res.status(400).json({ error: 'reason cannot exceed 300 characters' });
+      }
+      cleanReason = trimmed.length > 0 ? trimmed : null;
+    }
+
+    const currentGp = await prisma.gramPanchayat.findUnique({
       where: { id: req.user.gpId },
-      data: { openingBalancePaise },
-      select: {
-        id: true,
-        name: true,
-        openingBalancePaise: true,
-      },
+      select: { id: true, name: true, openingBalancePaise: true },
+    });
+
+    if (!currentGp) {
+      return res.status(404).json({ error: 'Gram Panchayat not found' });
+    }
+
+    const oldBalance = currentGp.openingBalancePaise;
+
+    const { updatedGp, auditEntry } = await prisma.$transaction(async (tx) => {
+      const gp = await tx.gramPanchayat.update({
+        where: { id: req.user.gpId },
+        data: { openingBalancePaise },
+        select: {
+          id: true,
+          name: true,
+          openingBalancePaise: true,
+        },
+      });
+
+      const audit = await tx.openingBalanceAudit.create({
+        data: {
+          gpId: gp.id,
+          previousBalancePaise: oldBalance,
+          newBalancePaise: openingBalancePaise,
+          reason: cleanReason,
+          changedById: req.user.id,
+        },
+      });
+
+      return { updatedGp: gp, auditEntry: audit };
     });
 
     return res.status(200).json({
       message: 'Opening balance updated successfully',
       openingBalancePaise: updatedGp.openingBalancePaise,
+      previousBalancePaise: oldBalance,
+      audit: auditEntry,
       gp: updatedGp,
     });
   } catch (err) {

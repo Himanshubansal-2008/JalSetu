@@ -5,18 +5,7 @@
  */
 
 const bcrypt = require('bcryptjs');
-const { getMainAdminPassword, generateDummyPassword } = require('./credentials');
-
-const MAIN_ADMIN_GP = {
-  name: 'Platform Administration (HQ)',
-  village: 'Central Headquarters',
-  block: 'Central',
-  district: 'Pune',
-  state: 'Maharashtra',
-  upiId: 'jalsetu-hq@upi',
-  openingBalancePaise: 0,
-  isApproved: true,
-};
+const { generateDummyPassword } = require('./credentials');
 
 const DEMO_GP = {
   name: 'Gram Panchayat Shirur',
@@ -333,11 +322,8 @@ async function seedDemoGp(prisma, options = {}) {
         where: { gpId: existingGp.id, role: 'WORKER', isActive: true },
       });
 
-      const { ensureSuperAdminExists } = require('./mainAdmin');
-      const mainAdmin = await ensureSuperAdminExists();
-
       if (admin && worker) {
-        return { gp: existingGp, adminUser: admin, workerUser: worker, mainAdminUser: mainAdmin };
+        return { gp: existingGp, adminUser: admin, workerUser: worker };
       }
     }
   }
@@ -385,10 +371,6 @@ async function seedDemoGp(prisma, options = {}) {
   }
   const adminUser = userMap.ADMIN;
   const workerUser = userMap.WORKER;
-
-  // Ensure Super Admin exists under Platform Administration (HQ) GP - strictly isolated from demo GP
-  const { ensureSuperAdminExists } = require('./mainAdmin');
-  const mainAdminUser = await ensureSuperAdminExists();
 
   // 3. Create ~15 GIS Assets & Events
   const createdAssets = [];
@@ -675,7 +657,7 @@ async function seedDemoGp(prisma, options = {}) {
     });
   }
 
-  return { gp, adminUser, workerUser, mainAdminUser };
+  return { gp, adminUser, workerUser };
 }
 
 module.exports = {

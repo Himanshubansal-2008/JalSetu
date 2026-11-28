@@ -64,6 +64,7 @@ model GramPanchayat {
   ledger    LedgerEntry[]
   consumers Consumer[]
   bills     Bill[]
+  openingBalanceAudits OpeningBalanceAudit[]
 }
 
 model User {
@@ -81,6 +82,7 @@ model User {
   assetEvents   AssetEvent[]
   stockTxns     StockTxn[]
   ledgerEntries LedgerEntry[]
+  openingBalanceAudits OpeningBalanceAudit[]
 
   @@index([gpId])
 }
@@ -222,4 +224,20 @@ model Bill {
   @@unique([consumerId, month])
   @@index([consumerId])
   @@index([gpId, month])
+}
+
+model OpeningBalanceAudit {
+  id                   String        @id @default(uuid())
+  gpId                 String
+  previousBalancePaise Int
+  newBalancePaise      Int
+  reason               String?
+  changedById          String
+  createdAt            DateTime      @default(now())
+
+  gp        GramPanchayat @relation(fields: [gpId], references: [id])
+  changedBy User          @relation(fields: [changedById], references: [id])
+
+  @@index([gpId])
+  @@index([changedById])
 }

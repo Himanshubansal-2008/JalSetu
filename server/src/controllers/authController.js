@@ -1,4 +1,3 @@
-const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const prisma = require('../prisma');
 const { seedDemoGp } = require('../utils/demoSeed');
@@ -299,10 +298,20 @@ async function changePassword(req, res, next) {
   }
 }
 
+/**
+ * Returns whether demo mode is enabled on the server.
+ * GET /api/auth/demo-status
+ */
+function getDemoStatus(req, res) {
+  const demoModeEnabled = process.env.DEMO_MODE === 'true';
+  return res.status(200).json({ demoModeEnabled });
+}
+
 module.exports = {
   registerGp,
   demoLogin,
   login,
   getMe,
   changePassword,
+  getDemoStatus,
 };

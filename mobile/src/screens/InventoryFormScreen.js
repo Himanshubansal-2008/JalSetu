@@ -399,6 +399,25 @@ export default function InventoryFormScreen({ route, navigation }) {
               })}
             </View>
           </View>
+
+          {/* Unit Conversion Hint */}
+          {['grams', 'g', 'gm'].includes(unit.trim().toLowerCase()) && (
+            <View style={styles.unitHintBox}>
+              <Ionicons name="information-circle-outline" size={16} color={colors.primary} />
+              <Text style={styles.unitHintText}>
+                Tip: 1 kg = 1,000 grams. Stored as integer grams in database; stock entries can be entered in kg or grams.
+              </Text>
+            </View>
+          )}
+
+          {['ml', 'milliliters'].includes(unit.trim().toLowerCase()) && (
+            <View style={styles.unitHintBox}>
+              <Ionicons name="information-circle-outline" size={16} color={colors.primary} />
+              <Text style={styles.unitHintText}>
+                Tip: 1 L = 1,000 ml. Stored as integer ml in database; stock entries can be entered in litres or ml.
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Opening Quantity Field */}
@@ -667,5 +686,20 @@ const styles = StyleSheet.create({
   deleteNoticeText: {
     fontSize: 12,
     color: colors.muted,
+  },
+  unitHintBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.info.bg,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    marginTop: spacing.sm,
+    gap: 6,
+  },
+  unitHintText: {
+    fontSize: 12,
+    color: colors.primary,
+    fontWeight: '500',
+    flex: 1,
   },
 });

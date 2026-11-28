@@ -17,6 +17,9 @@ const { apiLimiter } = require('./middleware/rateLimiter');
 
 const app = express();
 
+// Trust reverse proxy (e.g. Render) for accurate per-client IP rate limiting
+app.set('trust proxy', 1);
+
 // Security HTTP headers
 app.use(helmet());
 
@@ -101,13 +104,16 @@ app.use('/api/admin', require('./routes/adminRoute'));
 // Gram Panchayat self-management routes (GP Admin only)
 app.use('/api/gp', require('./routes/gpSelfRoute'));
 
+// Operational alerts & notification feed routes
+app.use('/api/alerts', require('./routes/alertRoute'));
+
 // 404 handler for unmatched routes
-app.use((req, res, next) => {
+app.use((req, res, _next) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
 // Central error handler
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Image or request is too large' });
   }
