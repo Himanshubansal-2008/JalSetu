@@ -138,28 +138,7 @@ npx expo start
 
 ---
 
-## 8. Testing & Code Quality
-
-Both projects include automated unit/smoke test suites and linting configurations:
-
-### Run Backend Tests & Lint
-```bash
-cd server
-npm test        # Executes Node native test runner (tests/smoke.test.js)
-npm run lint    # Runs ESLint across all controllers, routes, and utilities
-```
-
-### Run Mobile Tests & Verification
-```bash
-cd mobile
-npm test        # Executes mobile utility tests (currency, paise, formatting)
-npm run lint    # Verifies syntax and configuration integrity
-npx expo export --no-bytecode   # Validates Metro production bundle builds
-```
-
----
-
-## 9. API Reference
+## 8. API Reference
 
 All protected endpoints require an `Authorization: Bearer <JWT>` header.
 
@@ -237,7 +216,7 @@ All protected endpoints require an `Authorization: Bearer <JWT>` header.
 
 ---
 
-## 10. Standalone Android APK Build (EAS)
+## 9. Standalone Android APK Build (EAS)
 
 To produce a production standalone Android APK using EAS Build:
 
@@ -254,12 +233,3 @@ eas secret:create --scope project --name EXPO_PUBLIC_GOOGLE_MAPS_API_KEY --value
 cd mobile
 eas build -p android --profile preview
 ```
-
----
-
-## 11. Security & Credentials Rotation Checklist
-
-1. **Environment Secrets**: Never commit `.env` files to git. Use sanitized `.env.example` templates for configuration.
-2. **Database Credentials**: Periodically rotate database connection strings and passwords on hosting platforms (e.g. Neon, Supabase, Render).
-3. **Session Secret**: Ensure `JWT_SECRET` is at least 32 characters long with high entropy.
-4. **Submission Packaging**: Verify that all archives (`.zip`, `.tar.gz`) exclude `.env`, `.DS_Store`, `node_modules/`, and build artifacts (`dist/`, `.expo/`).
