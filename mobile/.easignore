@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Local Expo & builds
+.expo/
+dist/
+build/
+web-build/
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS
+.DS_Store
+Thumbs.db

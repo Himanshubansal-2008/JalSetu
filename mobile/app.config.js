@@ -26,28 +26,44 @@ function withCustomGradleProperties(config) {
 
 module.exports = ({ config } = {}) => {
   const baseConfig = config || {};
-  const googleMapsApiKey = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '').trim();
+  const rawKey = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '').trim();
+  const isValidMapsKey = Boolean(
+    rawKey &&
+    !rawKey.startsWith('$') &&
+    !rawKey.startsWith('<') &&
+    !rawKey.startsWith('YOUR_') &&
+    rawKey.length > 10
+  );
+
+  const androidConfig = {
+    ...baseConfig.android,
+    permissions: [
+      'android.permission.CAMERA',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.POST_NOTIFICATIONS',
+    ],
+  };
+
+  if (isValidMapsKey) {
+    androidConfig.config = {
+      ...baseConfig.android?.config,
+      googleMaps: {
+        apiKey: rawKey,
+      },
+    };
+  } else if (baseConfig.android?.config?.googleMaps) {
+    // Prevent unescaped placeholders or empty objects from breaking Android manifest merger
+    const { googleMaps, ...restConfig } = baseConfig.android.config;
+    androidConfig.config = restConfig;
+  }
 
   const updatedConfig = {
     ...baseConfig,
-    android: {
-      ...baseConfig.android,
-      config: {
-        ...baseConfig.android?.config,
-        googleMaps: {
-          apiKey: googleMapsApiKey,
-        },
-      },
-      permissions: [
-        'android.permission.CAMERA',
-        'android.permission.READ_EXTERNAL_STORAGE',
-        'android.permission.WRITE_EXTERNAL_STORAGE',
-        'android.permission.READ_MEDIA_IMAGES',
-        'android.permission.ACCESS_FINE_LOCATION',
-        'android.permission.ACCESS_COARSE_LOCATION',
-        'android.permission.POST_NOTIFICATIONS',
-      ],
-    },
+    android: androidConfig,
   };
 
   return withCustomGradleProperties(updatedConfig);
