@@ -28,7 +28,8 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -61,7 +62,7 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "feb21887-a6ea-43aa-ad7d-5f86aa007e6f"
+        "projectId": "edfee89d-3774-4ced-a70e-ade955503070"
       }
     },
     "owner": "himanshu_bansal"

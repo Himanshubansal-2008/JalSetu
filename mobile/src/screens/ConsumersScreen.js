@@ -19,6 +19,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Alert,
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -29,15 +30,16 @@ import { formatPaiseToRupees } from '../utils/currency';
 import EmptyState from '../components/EmptyState';
 import SearchBar from '../components/SearchBar';
 import ErrorBanner from '../components/ErrorBanner';
+import BillPreviewModal from '../components/BillPreviewModal';
+import PayBillModal from '../components/PayBillModal';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 
 export default function ConsumersScreen({ navigation }) {
   const user = useAuthStore((state) => state.user);
-  const isAdmin =
-    user?.role === 'ADMIN' ||
-    user?.role === 'admin' ||
-    user?.role?.toUpperCase() === 'ADMIN';
+  const role = (user?.role || '').toUpperCase();
+  const isSuperAdmin = role === 'SUPER_ADMIN' || Boolean(user?.isSuperAdmin || user?.isMainAdmin);
+  const isAdmin = role === 'ADMIN' || isSuperAdmin;
 
   // Data state
   const [consumers, setConsumers] = useState([]);
@@ -46,8 +48,52 @@ export default function ConsumersScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
+  // Bill preview & pay modal states
+  const [previewBill, setPreviewBill] = useState(null);
+  const [previewConsumer, setPreviewConsumer] = useState(null);
+  const [previewModalVisible, setPreviewModalVisible] = useState(false);
+  const [loadingBillConsumerId, setLoadingBillConsumerId] = useState(null);
+  const [selectedBillForPay, setSelectedBillForPay] = useState(null);
+  const [payModalVisible, setPayModalVisible] = useState(false);
+
   const hasDataRef = useRef(false);
   const requestIdRef = useRef(0);
+
+  const handleSeeBill = async (consumerItem) => {
+    try {
+      setLoadingBillConsumerId(consumerItem.id);
+      const res = await apiClient.get(`/consumers/${consumerItem.id}`);
+      const fullConsumer = res.data?.consumer;
+      const bills = fullConsumer?.bills || [];
+      if (bills.length > 0) {
+        const targetBill = bills.find((b) => b.status === 'PENDING') || bills[0];
+        setPreviewBill({ ...targetBill, consumer: fullConsumer, gp: fullConsumer?.gp });
+        setPreviewConsumer(fullConsumer);
+        setPreviewModalVisible(true);
+      } else {
+        Alert.alert(
+          'No Bills Found',
+          `No water bills have been generated for ${consumerItem.name} yet.\n\nWould you like to open Monthly Bills to generate bills for your Gram Panchayat?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Go to Bills',
+              onPress: () => navigation.navigate('BillsList'),
+            },
+          ]
+        );
+      }
+    } catch (err) {
+      Alert.alert('Unable to Load Bill', getErrorMessage(err));
+    } finally {
+      setLoadingBillConsumerId(null);
+    }
+  };
+
+  const handlePayFromPreview = (billToPay) => {
+    setSelectedBillForPay(billToPay);
+    setPayModalVisible(true);
+  };
 
   // Fetch consumers from backend
   const fetchConsumers = useCallback(
@@ -182,7 +228,7 @@ export default function ConsumersScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* Bottom Row: Monthly Tariff & Dues Indicator */}
+        {/* Bottom Row: Monthly Tariff, Dues Indicator & See Bill Button */}
         <View style={styles.cardFooterRow}>
           <View style={styles.tariffContainer}>
             <Text style={styles.tariffAmount}>
@@ -191,18 +237,38 @@ export default function ConsumersScreen({ navigation }) {
             </Text>
           </View>
 
-          {hasDues ? (
-            <View style={styles.dueBadge}>
-              <Text style={styles.dueBadgeText}>
-                {strings.duePrefix}
-                {formatPaiseToRupees(item.pendingDuesPaise)}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.noDuesBadge}>
-              <Text style={styles.noDuesBadgeText}>{strings.noDues}</Text>
-            </View>
-          )}
+          <View style={styles.footerRightActions}>
+            {hasDues ? (
+              <View style={styles.dueBadge}>
+                <Text style={styles.dueBadgeText}>
+                  {strings.duePrefix}
+                  {formatPaiseToRupees(item.pendingDuesPaise)}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.noDuesBadge}>
+                <Text style={styles.noDuesBadgeText}>{strings.noDues}</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={styles.seeBillButton}
+              onPress={() => handleSeeBill(item)}
+              disabled={loadingBillConsumerId === item.id}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`See bill for ${item.name}`}
+            >
+              {loadingBillConsumerId === item.id ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <>
+                  <Ionicons name="receipt-outline" size={13} color={colors.primary} style={{ marginRight: 3 }} />
+                  <Text style={styles.seeBillButtonText}>See Bill</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -217,7 +283,7 @@ export default function ConsumersScreen({ navigation }) {
           onChangeText={handleSearchChange}
           onClear={handleClearSearch}
           placeholder={strings.searchConsumersPlaceholder}
-          containerStyle={{ flex: 1, marginRight: spacing.sm }}
+          containerStyle={{ marginBottom: spacing.xs }}
         />
 
         {/* Quick Jump to Bills & Add Consumer Action Bar */}
@@ -300,6 +366,32 @@ export default function ConsumersScreen({ navigation }) {
           }
         />
       )}
+
+      {/* Interactive Bill / Receipt Preview Modal */}
+      <BillPreviewModal
+        visible={previewModalVisible}
+        bill={previewBill}
+        consumer={previewConsumer}
+        gp={previewConsumer?.gp}
+        onClose={() => setPreviewModalVisible(false)}
+        onPay={handlePayFromPreview}
+      />
+
+      {/* Record Payment Modal */}
+      <PayBillModal
+        visible={payModalVisible}
+        bill={selectedBillForPay}
+        onClose={() => {
+          setPayModalVisible(false);
+          setSelectedBillForPay(null);
+        }}
+        onSuccess={() => {
+          setPayModalVisible(false);
+          setSelectedBillForPay(null);
+          setPreviewModalVisible(false);
+          fetchConsumers({ isRefresh: true });
+        }}
+      />
     </View>
   );
 }
@@ -454,6 +546,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: spacing.xs,
     paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
@@ -496,5 +590,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: tones.success.fg,
+  },
+  footerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  seeBillButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: tones.info.bg,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  seeBillButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
   },
 });

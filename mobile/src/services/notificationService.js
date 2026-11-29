@@ -17,28 +17,38 @@ import { useAuthStore } from '../store/authStore';
 import { loadPreference, savePreference } from '../utils/storage';
 import { strings } from '../strings';
 
-// Configure foreground notification presentation
-Notifications.setNotificationHandler({
-  handleNotification: async (notification) => {
-    // Suppress notification if user is already viewing that specific screen/item
-    const targetData = notification.request.content.data;
-    if (targetData?.screen && currentActiveScreen?.screen === targetData.screen) {
-      if (!targetData.params?.id || currentActiveScreen?.params?.id === targetData.params.id) {
+// Configure foreground notification presentation safely
+try {
+  if (Notifications?.setNotificationHandler) {
+    Notifications.setNotificationHandler({
+      handleNotification: async (notification) => {
+        // Suppress notification if user is already viewing that specific screen/item
+        const targetData = notification.request.content.data;
+        if (targetData?.screen && currentActiveScreen?.screen === targetData.screen) {
+          if (!targetData.params?.id || currentActiveScreen?.params?.id === targetData.params.id) {
+            return {
+              shouldShowAlert: false,
+              shouldShowBanner: false,
+              shouldShowList: false,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            };
+          }
+        }
+
         return {
-          shouldShowAlert: false,
-          shouldPlaySound: false,
+          shouldShowAlert: true,
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
           shouldSetBadge: false,
         };
-      }
-    }
-
-    return {
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    };
-  },
-});
+      },
+    });
+  }
+} catch (err) {
+  console.warn('[NotificationService] setNotificationHandler setup deferred:', err?.message);
+}
 
 // Currently active screen state for redundant alert suppression
 let currentActiveScreen = null;
@@ -500,13 +510,20 @@ export async function handleColdStartNotification(navigationRef) {
  * Registers deep-link response listener for foreground and background notification taps.
  */
 export function registerNotificationNavigation(navigationRef) {
-  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    routeNotificationResponse(response, navigationRef);
-  });
+  try {
+    const subscription = Notifications.addNotificationResponseReceivedListener?.((response) => {
+      routeNotificationResponse(response, navigationRef);
+    });
 
-  return () => {
-    subscription.remove();
-  };
+    return () => {
+      try {
+        subscription?.remove?.();
+      } catch (_e) {}
+    };
+  } catch (err) {
+    console.warn('[NotificationService] registerNotificationNavigation setup error:', err?.message);
+    return () => {};
+  }
 }
 
 // ================= Backend Alert Polling Service ================= //

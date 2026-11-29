@@ -32,7 +32,7 @@ import apiClient from '../api/apiClient';
 import { formatPaiseToRupees } from '../utils/currency';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
-import { generateAndShareBillPdf } from '../utils/billPdf';
+import { shareBillText, generateAndShareBillPdf } from '../utils/billPdf';
 import { useActionStatus } from '../hooks/useActionStatus';
 import ActionStatus from './ActionStatus';
 
@@ -145,7 +145,7 @@ export default function PayBillModal({
     }
   };
 
-  // Share Receipt PDF handler
+  // Share Receipt text handler
   const handleShareReceipt = async () => {
     if (sharingPdf) return;
     setSharingPdf(true);
@@ -159,11 +159,29 @@ export default function PayBillModal({
         reference: reference.trim() || null,
       };
 
-      await generateAndShareBillPdf({
+      await shareBillText({
         bill: paidBill,
         consumer: bill.consumer,
         gp: bill.gp,
       });
+    } catch {
+      // Fallback to PDF if available
+      try {
+        await generateAndShareBillPdf({
+          bill: {
+            ...bill,
+            ...(successData?.bill || {}),
+            status: 'PAID',
+            paidAt: successData?.bill?.paidAt || new Date().toISOString(),
+            mode,
+            reference: reference.trim() || null,
+          },
+          consumer: bill.consumer,
+          gp: bill.gp,
+        });
+      } catch {
+        // Handled inside utility
+      }
     } finally {
       setSharingPdf(false);
     }
@@ -375,10 +393,10 @@ export default function PayBillModal({
                     </View>
                   ) : null}
 
-                  {/* Bill Summary Card */}
+                  {/* Compact Bill Summary Card - Fits in one view */}
                   <View style={styles.billSummaryCard}>
-                    <View style={styles.billSummaryTop}>
-                      <View style={styles.billSummaryInfo}>
+                    <View style={styles.billSummaryLeft}>
+                      <View style={styles.billConsumerRow}>
                         <Text style={styles.billConsumerName} numberOfLines={1}>
                           {consumerName}
                         </Text>
@@ -391,24 +409,23 @@ export default function PayBillModal({
                         ) : null}
                       </View>
 
-                      <View style={styles.monthBadge}>
+                      <View style={styles.billMetaRow}>
                         <Ionicons
                           name="calendar-outline"
-                          size={12}
-                          color={tones.neutral.fg}
-                          style={{ marginRight: 4 }}
+                          size={11}
+                          color={colors.muted}
+                          style={{ marginRight: 3 }}
                         />
                         <Text style={styles.monthBadgeText}>{monthDisplay}</Text>
+                        {bill.billNumber ? (
+                          <Text style={styles.billNumberSubtext}>
+                            {' '}• {bill.billNumber}
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
 
-                    {bill.billNumber ? (
-                      <Text style={styles.billNumberSubtext}>
-                        {bill.billNumber}
-                      </Text>
-                    ) : null}
-
-                    <View style={styles.amountContainer}>
+                    <View style={styles.billSummaryRight}>
                       <Text style={styles.amountLabel}>
                         {strings.billAmountToPay}
                       </Text>
@@ -439,11 +456,11 @@ export default function PayBillModal({
                           >
                             <Ionicons
                               name={item.icon}
-                              size={16}
+                              size={15}
                               color={
                                 isSelected ? colors.white : tones.neutral.fg
                               }
-                              style={{ marginRight: 6 }}
+                              style={{ marginRight: 4 }}
                             />
                             <Text
                               style={[
@@ -562,7 +579,7 @@ const styles = StyleSheet.create({
   dialogCard: {
     backgroundColor: colors.white,
     borderRadius: radius.md + 4,
-    maxHeight: '90%',
+    maxHeight: '92%',
     shadowColor: colors.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
@@ -574,18 +591,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border + '55',
+    borderBottomColor: colors.borderLight,
   },
   headerTitleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   headerTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
@@ -593,7 +609,8 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
   },
   scrollContent: {
-    padding: spacing.lg,
+    padding: spacing.md,
+    paddingTop: spacing.sm,
   },
   buttonDisabled: {
     opacity: 0.6,
@@ -605,115 +622,105 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: tones.danger.bg,
     borderRadius: radius.sm,
-    padding: spacing.sm + 2,
-    marginBottom: spacing.md,
+    padding: spacing.sm,
+    marginBottom: spacing.sm,
     borderWidth: 1,
     borderColor: tones.danger.fg + '33',
   },
   errorText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 12,
     color: tones.danger.fg,
     fontWeight: '500',
   },
 
-  // Bill Summary Card
+  // Compact Bill Summary Card
   billSummaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#F8FAFC',
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: spacing.md,
-    marginBottom: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    marginBottom: spacing.md,
   },
-  billSummaryTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
-  },
-  billSummaryInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  billSummaryLeft: {
     flex: 1,
     marginRight: spacing.sm,
+  },
+  billConsumerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   billConsumerName: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.text,
-    marginRight: spacing.xs,
+    marginRight: 6,
   },
   houseBadge: {
     backgroundColor: '#E2E8F0',
     borderRadius: radius.sm,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   houseBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
     color: tones.neutral.fg,
   },
-  monthBadge: {
+  billMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: tones.neutral.bg,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
+    marginTop: 3,
   },
   monthBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: tones.neutral.fg,
+    fontSize: 11,
+    fontWeight: '500',
+    color: colors.muted,
   },
   billNumberSubtext: {
     fontSize: 11,
     color: colors.muted,
-    marginBottom: spacing.xs,
   },
-  amountContainer: {
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
+  billSummaryRight: {
+    alignItems: 'flex-end',
   },
   amountLabel: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '500',
     color: colors.muted,
   },
   amountValue: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.primary,
   },
 
   // Mode Selector
   sectionContainer: {
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   sectionLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.text,
-    marginBottom: spacing.xs + 2,
+    marginBottom: 5,
   },
   modePillsRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   modePill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.md,
+    paddingVertical: 8,
+    borderRadius: radius.sm + 2,
     borderWidth: 1,
   },
   modePillSelected: {
@@ -725,7 +732,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   modePillText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
   },
   modePillTextSelected: {
@@ -742,8 +749,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.sm + 2,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 8,
+    fontSize: 13,
     color: colors.text,
   },
 
@@ -751,37 +758,37 @@ const styles = StyleSheet.create({
   formActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     marginTop: spacing.xs,
   },
   cancelBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: radius.md,
+    paddingVertical: 10,
+    borderRadius: radius.sm + 2,
     backgroundColor: tones.neutral.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cancelBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: tones.neutral.fg,
   },
   confirmBtn: {
     flex: 2,
-    paddingVertical: 12,
-    borderRadius: radius.md,
+    paddingVertical: 10,
+    borderRadius: radius.sm + 2,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
     elevation: 2,
   },
   confirmBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.white,
   },

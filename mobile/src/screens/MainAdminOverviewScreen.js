@@ -1,17 +1,19 @@
 /**
  * MainAdminOverviewScreen.js
  * Executive state-level oversight dashboard for Main Administrator (Super Admin).
- * Displays platform-wide KPIs, pending approval alerts, water security highlights,
- * and high-priority Gram Panchayat alerts.
+ * Reuses modular JalSetu components (DashboardHeader, DashboardCard, QuickActionButton,
+ * SectionHeader, ErrorBanner, PanchayatAlertCard) for a unified, maintainable UI.
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  FlatList,
+  ScrollView,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
+  Alert,
   StyleSheet,
   StatusBar,
   Platform,
@@ -22,47 +24,93 @@ import { Ionicons } from '@expo/vector-icons';
 import apiClient, { getErrorMessage } from '../api/apiClient';
 import { useAuthStore } from '../store/authStore';
 import { formatPaiseToRupees } from '../utils/currency';
-import MetricCard from '../components/MetricCard';
+import { strings } from '../strings';
+import DashboardHeader from '../components/DashboardHeader';
+import DashboardCard from '../components/DashboardCard';
+import QuickActionButton from '../components/QuickActionButton';
+import SectionHeader from '../components/SectionHeader';
 import ErrorBanner from '../components/ErrorBanner';
-import StatusBadge from '../components/StatusBadge';
+import PanchayatAlertCard from '../components/PanchayatAlertCard';
 import GpInspectionModal from '../components/GpInspectionModal';
 import { colors, tones, spacing, radius } from '../theme';
 
 export default function MainAdminOverviewScreen({ navigation }) {
   const user = useAuthStore((state) => state.user);
+  const logout = useAuthStore((state) => state.logout);
 
+  const [overviewData, setOverviewData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [overviewData, setOverviewData] = useState(null);
 
-  // Active view tab on Overview: 'ATTENTION' | 'ALL'
+  const hasDataRef = useRef(false);
+  const requestIdRef = useRef(0);
+
+  // Active view tab for Panchayat Oversight: 'ATTENTION' | 'ALL'
   const [activeGpView, setActiveGpView] = useState('ATTENTION');
 
   // GP Deep-Dive Inspection Modal state
   const [selectedGpForInspect, setSelectedGpForInspect] = useState(null);
   const [inspectModalVisible, setInspectModalVisible] = useState(false);
 
+  // Fetch overview metrics from GET /gps/overview
   const fetchOverview = useCallback(async ({ isRefresh = false } = {}) => {
+    const currentReqId = ++requestIdRef.current;
+
     if (isRefresh) {
       setRefreshing(true);
+    } else if (!hasDataRef.current) {
+      setLoading(true);
     }
     setError('');
 
     try {
       const res = await apiClient.get('/gps/overview');
-      setOverviewData(res.data);
+      if (currentReqId === requestIdRef.current) {
+        setOverviewData(res.data);
+        hasDataRef.current = true;
+        setLoading(false);
+        setRefreshing(false);
+      }
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to fetch platform overview'));
-    } finally {
-      setRefreshing(false);
+      if (currentReqId === requestIdRef.current) {
+        setError(getErrorMessage(err, 'Failed to fetch platform overview'));
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       fetchOverview();
-    }, [])
+    }, [fetchOverview])
   );
+
+  const handleRefresh = useCallback(() => {
+    fetchOverview({ isRefresh: true });
+  }, [fetchOverview]);
+
+  // Confirm logout
+  const handleLogout = useCallback(() => {
+    Alert.alert(
+      strings.logout || 'Log Out',
+      'Are you sure you want to log out of JalSetu?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: strings.logout || 'Log Out',
+          style: 'destructive',
+          onPress: () => logout(),
+        },
+      ]
+    );
+  }, [logout]);
+
+  const handleInspectGp = (gpItem) => {
+    setSelectedGpForInspect(gpItem);
+    setInspectModalVisible(true);
+  };
 
   const summary = overviewData?.summary || {
     totalGps: 0,
@@ -78,13 +126,10 @@ export default function MainAdminOverviewScreen({ navigation }) {
   };
 
   const gps = overviewData?.gps || [];
-  // Gram Panchayats with critical attention required (faulty assets or pending approval)
-  const alertGps = gps.filter((g) => !g.isApproved || g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0);
-
-  const handleInspectGp = (gpItem) => {
-    setSelectedGpForInspect(gpItem);
-    setInspectModalVisible(true);
-  };
+  // Gram Panchayats needing critical attention (pending approval, faulty assets, low stock)
+  const alertGps = gps.filter(
+    (g) => !g.isApproved || (g.stats?.faultyAssets || 0) > 0 || (g.stats?.lowStockItems || 0) > 0
+  );
 
   const displayedGps = activeGpView === 'ATTENTION' ? alertGps : gps;
 
@@ -94,283 +139,332 @@ export default function MainAdminOverviewScreen({ navigation }) {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
   );
 
-  const renderItem = ({ item: g }) => (
-    <TouchableOpacity
-      key={g.id}
-      style={styles.gpAlertCard}
-      onPress={() => handleInspectGp(g)}
-      activeOpacity={0.75}
-    >
-      <View style={styles.gpAlertHeader}>
-        <View style={{ flex: 1, marginRight: 8 }}>
-          <Text style={styles.gpAlertName}>{g.name}</Text>
-          <Text style={styles.gpAlertLocation}>
-            {g.village}, {g.district} ({g.state})
-          </Text>
-        </View>
-        <StatusBadge
-          label={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'ALERT' : 'APPROVED') : 'PENDING'}
-          tone={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'warning' : 'success') : 'danger'}
-        />
-      </View>
-
-      {/* Status & alert tags */}
-      <View style={styles.alertPillsRow}>
-        {!g.isApproved ? (
-          <View style={[styles.badgeTag, { backgroundColor: '#FEF3C7' }]}>
-            <Ionicons name="time" size={12} color="#B45309" style={{ marginRight: 4 }} />
-            <Text style={[styles.badgeTagText, { color: '#B45309' }]}>Registration Pending</Text>
-          </View>
-        ) : null}
-
-        {g.stats.faultyAssets > 0 ? (
-          <View style={[styles.badgeTag, { backgroundColor: tones.danger.bg }]}>
-            <Ionicons name="warning" size={12} color={tones.danger.fg} style={{ marginRight: 4 }} />
-            <Text style={[styles.badgeTagText, { color: tones.danger.fg }]}>
-              {g.stats.faultyAssets} Faulty Asset{g.stats.faultyAssets > 1 ? 's' : ''}
-            </Text>
-          </View>
-        ) : null}
-
-        {g.stats.lowStockItems > 0 ? (
-          <View style={[styles.badgeTag, { backgroundColor: tones.warning.bg }]}>
-            <Ionicons name="alert-circle" size={12} color={tones.warning.fg} style={{ marginRight: 4 }} />
-            <Text style={[styles.badgeTagText, { color: tones.warning.fg }]}>
-              {g.stats.lowStockItems} Low Stock
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Operational Quick Metrics */}
-        <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
-          <Ionicons name="water" size={12} color={colors.text} style={{ marginRight: 4 }} />
-          <Text style={[styles.badgeTagText, { color: colors.text }]}>
-            {g.stats.totalAssets || 0} Assets
-          </Text>
-        </View>
-
-        <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
-          <Ionicons name="people" size={12} color={colors.text} style={{ marginRight: 4 }} />
-          <Text style={[styles.badgeTagText, { color: colors.text }]}>
-            {g.stats.totalConsumers || 0} Homes
-          </Text>
-        </View>
-      </View>
-
-      {g.admin ? (
-        <Text style={styles.gpAdminContact}>
-          Admin: {g.admin.name} • {g.admin.phone}
-        </Text>
-      ) : null}
-
-      {/* Tap to inspect prompt */}
-      <View style={styles.inspectHintRow}>
-        <Text style={styles.inspectHintText}>Tap to view full panchayat data & operations</Text>
-        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
-      </View>
-    </TouchableOpacity>
-  );
-
-  const renderEmpty = () => (
-    <View style={styles.allClearCard}>
-      <Ionicons name="checkmark-circle" size={28} color={tones.success.fg} />
-      <Text style={styles.allClearTitle}>All Systems Operational</Text>
-      <Text style={styles.allClearSubtitle}>
-        {activeGpView === 'ATTENTION'
-          ? 'No critical asset breakdowns or pending approvals at this time.'
-          : 'No Gram Panchayats found.'}
-      </Text>
-    </View>
-  );
-
-  const renderFooter = () => (
-    <View style={{ height: spacing.xl }} />
-  );
-
-  const renderHeader = () => (
-    <>
-        {/* Error Notice */}
-        <ErrorBanner
-          error={error}
-          onRetry={() => fetchOverview()}
-          retryLabel="Retry Loading"
-        />
-
-        {/* Pending Approvals Callout Banner */}
-        {summary.pendingGps > 0 ? (
-          <TouchableOpacity
-            style={styles.pendingCalloutCard}
-            onPress={() => navigation.navigate('ApprovalsTab')}
-            activeOpacity={0.85}
-          >
-            <View style={styles.calloutIconCircle}>
-              <Ionicons name="time" size={24} color="#B45309" />
-            </View>
-            <View style={styles.calloutTextBox}>
-              <Text style={styles.calloutTitle}>
-                {summary.pendingGps} Gram Panchayat{summary.pendingGps > 1 ? 's' : ''} Awaiting Approval
-              </Text>
-              <Text style={styles.calloutSubtitle}>
-                Tap to review registrations and grant login access
-              </Text>
-            </View>
-            <View style={styles.calloutActionBtn}>
-              <Text style={styles.calloutActionBtnText}>Review</Text>
-              <Ionicons name="arrow-forward" size={14} color="#FFFFFF" style={{ marginLeft: 4 }} />
-            </View>
-          </TouchableOpacity>
-        ) : null}
-
-        {/* Executive Metric Cards Grid */}
-        <Text style={styles.sectionHeading}>System-Wide Overview</Text>
-
-        <View style={styles.metricRow}>
-          <MetricCard
-            label="Total Panchayats"
-            value={summary.totalGps}
-            subtitle={`${summary.approvedGps} approved • ${summary.pendingGps} pending`}
-            icon="business-outline"
-            tone="info"
-            onPress={() => navigation.navigate('PanchayatsTab')}
-          />
-          <MetricCard
-            label="Total Water Assets"
-            value={summary.totalAssets}
-            subtitle={`${summary.faultyAssets} faulty • ${summary.underRepairAssets} repairing`}
-            icon="cube-outline"
-            tone={summary.faultyAssets > 0 ? 'warning' : 'success'}
-          />
-        </View>
-
-        <View style={styles.metricRow}>
-          <MetricCard
-            label="Total Consumers"
-            value={summary.totalConsumers}
-            subtitle="Rural households served"
-            icon="people-outline"
-            tone="default"
-          />
-          <MetricCard
-            label="Field Workers"
-            value={summary.totalWorkers}
-            subtitle="Active operators & linemen"
-            icon="construct-outline"
-            tone="default"
-          />
-        </View>
-
-        <View style={styles.metricRow}>
-          <MetricCard
-            label="Water Tax Collected"
-            value={formatPaiseToRupees(summary.totalCollectedPaise)}
-            subtitle="Total collections across GPs"
-            icon="cash-outline"
-            tone="success"
-          />
-          <MetricCard
-            label="Low-Stock Alerts"
-            value={summary.totalLowStockItems}
-            subtitle="Chemical & spares shortages"
-            icon="alert-circle-outline"
-            tone={summary.totalLowStockItems > 0 ? 'danger' : 'success'}
-          />
-        </View>
-
-        {/* Gram Panchayats Inspection & Oversight Section */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>Panchayat Oversight</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('PanchayatsTab')}>
-            <Text style={styles.viewAllLink}>Directory ({gps.length})</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* View Switcher Chips */}
-        <View style={styles.segmentContainer}>
-          <TouchableOpacity
-            style={[styles.segmentBtn, activeGpView === 'ATTENTION' && styles.segmentBtnActive]}
-            onPress={() => setActiveGpView('ATTENTION')}
-          >
-            <Ionicons
-              name="alert-circle"
-              size={14}
-              color={activeGpView === 'ATTENTION' ? '#B45309' : colors.muted}
-              style={{ marginRight: 4 }}
-            />
-            <Text
-              style={[
-                styles.segmentBtnText,
-                activeGpView === 'ATTENTION' && styles.segmentBtnTextActive,
-              ]}
-            >
-              Needs Attention ({alertGps.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.segmentBtn, activeGpView === 'ALL' && styles.segmentBtnActive]}
-            onPress={() => setActiveGpView('ALL')}
-          >
-            <Ionicons
-              name="business"
-              size={14}
-              color={activeGpView === 'ALL' ? colors.primary : colors.muted}
-              style={{ marginRight: 4 }}
-            />
-            <Text
-              style={[
-                styles.segmentBtnText,
-                activeGpView === 'ALL' && styles.segmentBtnTextActive,
-              ]}
-            >
-              All Panchayats ({gps.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-    </>
-  );
   return (
     <View style={[styles.safeArea, { paddingTop: topInset }]}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.superAdminPill}>
-            <Ionicons name="shield" size={12} color="#92400E" style={{ marginRight: 4 }} />
-            <Text style={styles.superAdminPillText}>STATE OVERSIGHT • JJM</Text>
-          </View>
-          <Text style={styles.headerTitle}>Platform Dashboard</Text>
-          <Text style={styles.headerSubtitle}>
-            Welcome, {user?.name || 'Main Administrator'}
-          </Text>
-        </View>
+      {/* Standardized Dashboard Header */}
+      <DashboardHeader
+        locationTitle="Jal Jeevan Mission (JJM)"
+        locationSubtitle="State Level Oversight • All Gram Panchayats"
+        user={user}
+        roleLabel="Super Admin"
+        roleIcon="shield-checkmark"
+        roleTone="info"
+        onPressProfile={() => navigation.navigate('ProfileTab')}
+        onLogout={handleLogout}
+        rightActions={
+          <TouchableOpacity
+            onPress={() => navigation.navigate('PanchayatsTab')}
+            style={styles.iconButton}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Panchayat Directory"
+          >
+            <Ionicons name="business-outline" size={20} color={colors.primary} />
+          </TouchableOpacity>
+        }
+      />
 
-        <TouchableOpacity
-          style={styles.profileBtn}
-          onPress={() => navigation.navigate('ProfileTab')}
-          accessibilityLabel="Main Admin Profile"
-        >
-          <Ionicons name="person-circle" size={36} color={colors.primary} />
-        </TouchableOpacity>
-      </View>
-
-      <FlatList
-        data={displayedGps}
-        keyExtractor={(g) => String(g.id)}
-        renderItem={renderItem}
-        ListHeaderComponent={renderHeader}
-        ListEmptyComponent={renderEmpty}
-        ListFooterComponent={renderFooter}
+      <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => fetchOverview({ isRefresh: true })}
+            onRefresh={handleRefresh}
             colors={[colors.primary]}
+            tintColor={colors.primary}
           />
         }
-      />
+      >
+        {/* Loading State */}
+        {loading && !overviewData ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.loadingText}>Loading dashboard metrics...</Text>
+          </View>
+        ) : null}
+
+        {/* Error Banner with Retry */}
+        <ErrorBanner
+          title="Could not load dashboard"
+          error={error}
+          onRetry={() => fetchOverview()}
+          retryLabel="Retry"
+        />
+
+        {overviewData ? (
+          <View style={styles.viewSection}>
+            {/* Pending Registrations Callout Card */}
+            {summary.pendingGps > 0 ? (
+              <TouchableOpacity
+                style={styles.pendingCalloutCard}
+                onPress={() => navigation.navigate('ApprovalsTab')}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`${summary.pendingGps} Gram Panchayats awaiting approval`}
+              >
+                <View style={styles.calloutIconCircle}>
+                  <Ionicons name="time" size={24} color="#B45309" />
+                </View>
+                <View style={styles.calloutTextBox}>
+                  <Text style={styles.calloutTitle}>
+                    {summary.pendingGps} Gram Panchayat{summary.pendingGps > 1 ? 's' : ''} Awaiting Approval
+                  </Text>
+                  <Text style={styles.calloutSubtitle}>
+                    Tap to review registrations and grant login access
+                  </Text>
+                </View>
+                <View style={styles.calloutActionBtn}>
+                  <Text style={styles.calloutActionBtnText}>Review</Text>
+                  <Ionicons name="arrow-forward" size={14} color="#FFFFFF" style={{ marginLeft: 4 }} />
+                </View>
+              </TouchableOpacity>
+            ) : null}
+
+            {/* SECTION 1: Operational Metrics (Water Supply Operations) */}
+            <SectionHeader
+              title="Water Supply Operations"
+              subtitle="State-wide assets & consumable inventory status"
+            />
+
+            <View style={styles.grid2x2}>
+              <DashboardCard
+                icon="cube-outline"
+                tone="info"
+                value={summary.totalAssets}
+                label="Total Assets"
+                subText="Pumps, borewells & lines"
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Total assets: ${summary.totalAssets}`}
+              />
+
+              <DashboardCard
+                icon="alert-circle"
+                tone={summary.faultyAssets > 0 ? 'danger' : 'neutral'}
+                value={summary.faultyAssets}
+                valueColor={summary.faultyAssets > 0 ? tones.danger.fg : undefined}
+                label="Faulty Assets"
+                subText={summary.faultyAssets > 0 ? 'Requires attention' : 'All operational'}
+                subTextColor={summary.faultyAssets > 0 ? tones.danger.fg : undefined}
+                highlight={summary.faultyAssets > 0 ? 'danger' : 'none'}
+                onPress={() => setActiveGpView('ATTENTION')}
+                accessibilityLabel={`Faulty assets: ${summary.faultyAssets}`}
+              />
+
+              <DashboardCard
+                icon="construct-outline"
+                tone={summary.underRepairAssets > 0 ? 'warning' : 'neutral'}
+                value={summary.underRepairAssets}
+                valueColor={summary.underRepairAssets > 0 ? tones.warning.fg : undefined}
+                label="Under Repair"
+                subText={summary.underRepairAssets > 0 ? 'Active servicing' : 'None under repair'}
+                highlight={summary.underRepairAssets > 0 ? 'warning' : 'none'}
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Under repair assets: ${summary.underRepairAssets}`}
+              />
+
+              <DashboardCard
+                icon="file-tray-stacked-outline"
+                tone={summary.totalLowStockItems > 0 ? 'warning' : 'neutral'}
+                value={summary.totalLowStockItems}
+                valueColor={summary.totalLowStockItems > 0 ? tones.warning.fg : undefined}
+                label="Low-Stock Items"
+                subText={summary.totalLowStockItems > 0 ? 'Below reorder level' : 'Stock levels healthy'}
+                subTextColor={summary.totalLowStockItems > 0 ? tones.warning.fg : undefined}
+                highlight={summary.totalLowStockItems > 0 ? 'warning' : 'none'}
+                onPress={() => setActiveGpView('ATTENTION')}
+                accessibilityLabel={`Low stock items: ${summary.totalLowStockItems}`}
+              />
+            </View>
+
+            {/* SECTION 2: Platform Financial & Coverage Overview */}
+            <SectionHeader
+              title="Finance & Coverage Overview"
+              subtitle="State-wide revenue & consumer network coverage"
+              style={{ marginTop: spacing.xl }}
+            />
+
+            <View style={styles.grid2x2}>
+              <DashboardCard
+                icon="arrow-down-circle"
+                tone="success"
+                isCurrency
+                value={formatPaiseToRupees(summary.totalCollectedPaise)}
+                valueColor={tones.success.fg}
+                label="Total Tax Collected"
+                subText="Water tariff revenue"
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Total water tax collected: ${formatPaiseToRupees(
+                  summary.totalCollectedPaise
+                )}`}
+              />
+
+              <DashboardCard
+                icon="business-outline"
+                tone="info"
+                value={summary.totalGps}
+                label="Gram Panchayats"
+                subText={`${summary.approvedGps} active • ${summary.pendingGps} pending`}
+                highlight={summary.pendingGps > 0 ? 'warning' : 'none'}
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Total Gram Panchayats: ${summary.totalGps}`}
+              />
+
+              <DashboardCard
+                icon="people-outline"
+                tone="info"
+                value={summary.totalConsumers}
+                label="Total Consumers"
+                subText="Connected households"
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Total households: ${summary.totalConsumers}`}
+              />
+
+              <DashboardCard
+                icon="construct"
+                tone="neutral"
+                value={summary.totalWorkers}
+                label="Field Workers"
+                subText="Operators & linemen"
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel={`Field workers: ${summary.totalWorkers}`}
+              />
+            </View>
+
+            {/* SECTION 3: Executive Quick Actions */}
+            <SectionHeader
+              title="Quick Actions"
+              subtitle="Frequent executive oversight workflows"
+              style={{ marginTop: spacing.xl }}
+            />
+
+            <View style={styles.quickActionsList}>
+              <QuickActionButton
+                icon="checkbox-outline"
+                iconTone="warning"
+                title="Review Approvals"
+                subtitle={
+                  summary.pendingGps > 0
+                    ? `${summary.pendingGps} Gram Panchayats awaiting verification`
+                    : 'Verify incoming Gram Panchayat registrations'
+                }
+                onPress={() => navigation.navigate('ApprovalsTab')}
+                accessibilityLabel="Review pending Gram Panchayat approvals"
+              />
+
+              <QuickActionButton
+                icon="business"
+                iconTone="info"
+                title="Inspect Panchayats"
+                subtitle="Browse directory, live metrics & village status"
+                onPress={() => navigation.navigate('PanchayatsTab')}
+                accessibilityLabel="Inspect Gram Panchayats"
+              />
+
+              <QuickActionButton
+                icon="shield-checkmark"
+                iconTone="neutral"
+                title="Governance & Audit Logs"
+                subtitle="Super Admin credentials, platform security & system controls"
+                onPress={() => navigation.navigate('ProfileTab')}
+                accessibilityLabel="System Governance and Audit Logs"
+              />
+            </View>
+
+            {/* SECTION 4: Panchayat Oversight & Attention */}
+            <SectionHeader
+              title="Panchayat Oversight"
+              subtitle="Live health & field alerts across all Panchayats"
+              style={{ marginTop: spacing.xl }}
+              rightElement={
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('PanchayatsTab')}
+                  accessibilityRole="button"
+                  accessibilityLabel="View full directory"
+                >
+                  <Text style={styles.viewAllLink}>Directory ({gps.length})</Text>
+                </TouchableOpacity>
+              }
+            />
+
+            {/* View Switcher Chips */}
+            <View style={styles.segmentContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.segmentBtn,
+                  activeGpView === 'ATTENTION' && styles.segmentBtnActive,
+                ]}
+                onPress={() => setActiveGpView('ATTENTION')}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name="alert-circle"
+                  size={14}
+                  color={activeGpView === 'ATTENTION' ? colors.primary : colors.muted}
+                  style={{ marginRight: 4 }}
+                />
+                <Text
+                  style={[
+                    styles.segmentBtnText,
+                    activeGpView === 'ATTENTION' && styles.segmentBtnTextActive,
+                  ]}
+                >
+                  Needs Attention ({alertGps.length})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.segmentBtn,
+                  activeGpView === 'ALL' && styles.segmentBtnActive,
+                ]}
+                onPress={() => setActiveGpView('ALL')}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name="business"
+                  size={14}
+                  color={activeGpView === 'ALL' ? colors.primary : colors.muted}
+                  style={{ marginRight: 4 }}
+                />
+                <Text
+                  style={[
+                    styles.segmentBtnText,
+                    activeGpView === 'ALL' && styles.segmentBtnTextActive,
+                  ]}
+                >
+                  All Panchayats ({gps.length})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Panchayat Cards List */}
+            {displayedGps.length === 0 ? (
+              <View style={styles.allClearCard}>
+                <Ionicons name="checkmark-circle" size={28} color={tones.success.fg} />
+                <Text style={styles.allClearTitle}>All Systems Operational</Text>
+                <Text style={styles.allClearSubtitle}>
+                  {activeGpView === 'ATTENTION'
+                    ? 'No critical asset breakdowns or pending approvals at this time.'
+                    : 'No Gram Panchayats found.'}
+                </Text>
+              </View>
+            ) : (
+              displayedGps.map((g) => (
+                <PanchayatAlertCard
+                  key={String(g.id)}
+                  gp={g}
+                  onInspect={handleInspectGp}
+                />
+              ))
+            )}
+          </View>
+        ) : null}
+
+        <View style={styles.bottomSpacer} />
+      </ScrollView>
 
       {/* GP Deep-Dive Inspection Modal */}
       <GpInspectionModal
@@ -387,53 +481,34 @@ export default function MainAdminOverviewScreen({ navigation }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: colors.white,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
   },
-  headerLeft: {
-    flex: 1,
-  },
-  superAdminPill: {
-    flexDirection: 'row',
+  iconButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    marginBottom: 4,
-  },
-  superAdminPillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#92400E',
-    letterSpacing: 0.5,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  profileBtn: {
-    padding: 4,
+    marginLeft: spacing.xs,
   },
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xl,
+  },
+  loadingContainer: {
+    paddingVertical: spacing.xl * 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginTop: spacing.md,
+    fontSize: 14,
+    color: colors.muted,
+  },
+  viewSection: {
+    width: '100%',
   },
   pendingCalloutCard: {
     flexDirection: 'row',
@@ -444,11 +519,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.md,
     marginBottom: spacing.lg,
-    shadowColor: '#000',
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 3,
-    elevation: 2,
+    shadowRadius: 2,
+    elevation: 1,
   },
   calloutIconCircle: {
     width: 44,
@@ -463,7 +538,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   calloutTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: '#92400E',
   },
@@ -475,105 +550,29 @@ const styles = StyleSheet.create({
   calloutActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#B45309',
+    backgroundColor: colors.primary,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: radius.sm,
     marginLeft: spacing.sm,
   },
   calloutActionBtnText: {
-    color: '#FFFFFF',
+    color: colors.white,
     fontSize: 12,
     fontWeight: '700',
   },
-  sectionHeading: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.sm + 2,
-  },
-  metricRow: {
+  grid2x2: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginBottom: spacing.md,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
+  },
+  quickActionsList: {
+    gap: spacing.sm,
   },
   viewAllLink: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.primary,
-  },
-  allClearCard: {
-    backgroundColor: colors.white,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  allClearTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: tones.success.fg,
-    marginTop: spacing.xs,
-  },
-  allClearSubtitle: {
-    fontSize: 13,
-    color: colors.muted,
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  gpAlertCard: {
-    backgroundColor: colors.white,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  gpAlertHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-  },
-  gpAlertName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  gpAlertLocation: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 1,
-  },
-  alertPillsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  badgeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  badgeTagText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  gpAdminContact: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 4,
   },
   segmentContainer: {
     flexDirection: 'row',
@@ -591,7 +590,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   segmentBtnActive: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: tones.info.bg,
     borderColor: colors.primary,
   },
   segmentBtnText: {
@@ -603,18 +602,28 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
   },
-  inspectHintRow: {
-    flexDirection: 'row',
+  allClearCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    padding: spacing.lg,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.sm,
-    paddingTop: spacing.xs + 2,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.md,
   },
-  inspectHintText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
+  allClearTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: tones.success.fg,
+    marginTop: spacing.xs,
+  },
+  allClearSubtitle: {
+    fontSize: 13,
+    color: colors.muted,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  bottomSpacer: {
+    height: spacing.xl,
   },
 });

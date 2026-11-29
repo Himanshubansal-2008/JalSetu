@@ -1,9 +1,13 @@
 export const colors = {
   primary: '#0B6BCB',
+  primaryDark: '#084B8A',
+  secondary: '#B45309',
   background: '#F5F7FA',
   text: '#1B1F24',
   muted: '#6B7280',
   danger: '#C62828',
+  success: '#16A34A',
+  warning: '#D97706',
   white: '#FFFFFF',
   border: '#D1D5DB',
   pressed: '#EEF2F6',
@@ -40,10 +44,14 @@ export const spacing = {
   md: 12,
   lg: 16,
   xl: 24,
+  xxl: 32,
 };
 
 export const radius = {
+  xs: 4,
   sm: 6,
   md: 10,
+  lg: 16,
+  xl: 24,
   pill: 999,
 };

@@ -99,6 +99,16 @@ async function getConsumer(req, res, next) {
         gpId: req.user.gpId,
       },
       include: {
+        gp: {
+          select: {
+            id: true,
+            name: true,
+            village: true,
+            district: true,
+            state: true,
+            upiId: true,
+          },
+        },
         bills: {
           orderBy: { month: 'desc' },
         },

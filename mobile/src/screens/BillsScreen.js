@@ -35,7 +35,8 @@ import SearchBar from '../components/SearchBar';
 import MetricCard from '../components/MetricCard';
 import ErrorBanner from '../components/ErrorBanner';
 import StatusBadge from '../components/StatusBadge';
-import { generateAndShareBillPdf } from '../utils/billPdf';
+import BillPreviewModal from '../components/BillPreviewModal';
+import { shareBillText, generateAndShareBillPdf } from '../utils/billPdf';
 import {
   notifyBillsGenerated,
   setActiveScreen,
@@ -97,10 +98,9 @@ function formatPaidDateShort(dateVal) {
 
 export default function BillsScreen({ navigation: _navigation, route }) {
   const user = useAuthStore((state) => state.user);
-  const isAdmin =
-    user?.role === 'ADMIN' ||
-    user?.role === 'admin' ||
-    user?.role?.toUpperCase() === 'ADMIN';
+  const role = (user?.role || '').toUpperCase();
+  const isSuperAdmin = role === 'SUPER_ADMIN' || Boolean(user?.isSuperAdmin || user?.isMainAdmin);
+  const isAdmin = role === 'ADMIN' || isSuperAdmin;
 
   // Period, search, and filter states
   const [selectedMonth, setSelectedMonth] = useState(currentMonthString);
@@ -142,6 +142,13 @@ export default function BillsScreen({ navigation: _navigation, route }) {
   const [actionBill, setActionBill] = useState(null);
   const [actionModalMode, setActionModalMode] = useState(null); // 'EDIT' | 'CANCEL' | 'WAIVE'
   const [sharingPdfBillId, setSharingPdfBillId] = useState(null);
+  const [previewBill, setPreviewBill] = useState(null);
+  const [previewModalVisible, setPreviewModalVisible] = useState(false);
+
+  const handlePreviewBill = (targetBill) => {
+    setPreviewBill(targetBill);
+    setPreviewModalVisible(true);
+  };
 
   const hasDataRef = useRef(false);
   const requestIdRef = useRef(0);
@@ -353,16 +360,26 @@ export default function BillsScreen({ navigation: _navigation, route }) {
     );
   };
 
-  // Share Bill / PDF Action
+  // Share Bill / Receipt Text Action
   const handleShareBill = async (bill) => {
     if (sharingPdfBillId) return;
     setSharingPdfBillId(bill.id);
     try {
-      await generateAndShareBillPdf({
+      await shareBillText({
         bill,
         consumer: bill.consumer,
         gp: bill.gp,
       });
+    } catch {
+      try {
+        await generateAndShareBillPdf({
+          bill,
+          consumer: bill.consumer,
+          gp: bill.gp,
+        });
+      } catch {
+        // Handled inside utility
+      }
     } finally {
       setSharingPdfBillId(null);
     }
@@ -376,7 +393,7 @@ export default function BillsScreen({ navigation: _navigation, route }) {
     const isWaived = item.status === 'WAIVED';
 
     return (
-      <View
+      <TouchableOpacity
         style={[
           styles.billCard,
           isPaid
@@ -385,6 +402,10 @@ export default function BillsScreen({ navigation: _navigation, route }) {
             ? styles.billCardInactive
             : styles.billCardPending,
         ]}
+        onPress={() => handlePreviewBill(item)}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`View bill for ${item.consumer?.name || 'Consumer'}`}
       >
         {/* Top Row: Consumer Name, House Badge, and Amount */}
         <View style={styles.cardHeaderRow}>
@@ -407,14 +428,20 @@ export default function BillsScreen({ navigation: _navigation, route }) {
             ) : null}
           </View>
 
-          <Text
-            style={[
-              styles.billAmountText,
-              (isCancelled || isWaived) && styles.billAmountInactive,
-            ]}
-          >
-            {formatPaiseToRupees(item.amountPaise)}
-          </Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={[
+                styles.billAmountText,
+                (isCancelled || isWaived) && styles.billAmountInactive,
+              ]}
+            >
+              {formatPaiseToRupees(item.amountPaise)}
+            </Text>
+            <View style={styles.viewPromptRow}>
+              <Text style={styles.viewPromptText}>See Bill</Text>
+              <Ionicons name="chevron-forward" size={11} color={colors.primary} />
+            </View>
+          </View>
         </View>
 
         {/* Reason notice if cancelled or waived */}
@@ -427,89 +454,174 @@ export default function BillsScreen({ navigation: _navigation, route }) {
           </View>
         ) : null}
 
-        {/* Bottom Row: Status Badge & Payment Action / Share Button */}
-        <View style={styles.cardFooterRow}>
-          {isPaid ? (
-            <View style={styles.paidInfoRow}>
+        {/* Card Footer: Tier 1 (Status & Main Actions) + Tier 2 (Admin Operations) */}
+        <View style={styles.cardFooter}>
+          {/* Tier 1: Status on left, Share & Pay on right */}
+          <View style={styles.footerMainRow}>
+            <View style={styles.statusBadgeContainer}>
               <StatusBadge
-                label={`Paid • ${item.mode || 'Cash'} • ${formatPaidDateShort(item.paidAt)}`}
-                tone="success"
+                label={
+                  isPaid
+                    ? `Paid • ${item.mode || 'Cash'} • ${formatPaidDateShort(item.paidAt)}`
+                    : isCancelled
+                    ? 'CANCELLED'
+                    : isWaived
+                    ? 'WAIVED'
+                    : 'Pending'
+                }
+                tone={
+                  isPaid
+                    ? 'success'
+                    : isCancelled
+                    ? 'neutral'
+                    : isWaived
+                    ? 'warning'
+                    : 'danger'
+                }
                 icon={
                   <Ionicons
-                    name="checkmark-circle"
+                    name={
+                      isPaid
+                        ? 'checkmark-circle'
+                        : isCancelled
+                        ? 'close-circle'
+                        : isWaived
+                        ? 'shield-checkmark'
+                        : 'time-outline'
+                    }
                     size={12}
-                    color={tones.success.fg}
+                    color={
+                      isPaid
+                        ? tones.success.fg
+                        : isCancelled
+                        ? colors.muted
+                        : isWaived
+                        ? tones.warning.fg
+                        : tones.danger.fg
+                    }
                   />
                 }
               />
+            </View>
 
-              <View style={styles.paidActionsRow}>
-                {isAdmin ? (
-                  <TouchableOpacity
-                    style={styles.reverseBtn}
-                    onPress={() => handleUnpayBill(item)}
-                    disabled={unpayingBillId === item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel="Reverse Payment"
-                  >
-                    {unpayingBillId === item.id ? (
-                      <ActivityIndicator size="small" color={tones.danger.fg} />
-                    ) : (
-                      <>
-                        <Ionicons
-                          name="arrow-undo-outline"
-                          size={13}
-                          color={tones.danger.fg}
-                          style={{ marginRight: 3 }}
-                        />
-                        <Text style={styles.reverseBtnText}>Reverse</Text>
-                      </>
-                    )}
-                  </TouchableOpacity>
-                ) : null}
+            <View style={styles.footerPrimaryActions}>
+              {/* Share Bill/Receipt Text Button */}
+              <TouchableOpacity
+                style={styles.shareTextBtn}
+                onPress={() => handleShareBill(item)}
+                disabled={sharingPdfBillId === item.id}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isPaid
+                    ? strings.shareReceiptPdf || 'Share Receipt'
+                    : strings.shareBillPdf || 'Share Bill'
+                }
+              >
+                {sharingPdfBillId === item.id ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <>
+                    <Ionicons
+                      name="share-social-outline"
+                      size={13}
+                      color={colors.primary}
+                      style={{ marginRight: 3 }}
+                    />
+                    <Text style={styles.shareTextBtnText}>Share</Text>
+                  </>
+                )}
+              </TouchableOpacity>
 
+              {/* Record Payment Button (for Admin if Pending) */}
+              {_isPending && isAdmin ? (
                 <TouchableOpacity
-                  style={styles.shareBtn}
-                  onPress={() => handleShareBill(item)}
-                  disabled={sharingPdfBillId === item.id}
+                  style={styles.payBtn}
+                  onPress={() => handlePayBill(item)}
+                  activeOpacity={0.8}
                   accessibilityRole="button"
-                  accessibilityLabel={strings.shareReceiptPdf || 'Share Receipt PDF'}
+                  accessibilityLabel={strings.recordPayment || 'Record Payment'}
                 >
-                  {sharingPdfBillId === item.id ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
+                  <Ionicons
+                    name="wallet-outline"
+                    size={13}
+                    color={colors.white}
+                    style={{ marginRight: 3 }}
+                  />
+                  <Text style={styles.payBtnText}>Pay</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Tier 2: Admin Operations (Edit / Waive / Cancel / Reverse / Reopen) */}
+          {isAdmin ? (
+            <View style={styles.footerAdminRow}>
+              {_isPending ? (
+                <View style={styles.adminActionChips}>
+                  <TouchableOpacity
+                    style={styles.adminChip}
+                    onPress={() => {
+                      setActionBill(item);
+                      setActionModalMode('EDIT');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit Bill"
+                  >
+                    <Ionicons name="pencil-outline" size={12} color={colors.primary} />
+                    <Text style={styles.adminChipText}>Edit</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.adminChip}
+                    onPress={() => {
+                      setActionBill(item);
+                      setActionModalMode('WAIVE');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Waive Bill"
+                  >
+                    <Ionicons name="shield-outline" size={12} color={tones.warning.fg} />
+                    <Text style={[styles.adminChipText, { color: tones.warning.fg }]}>Waive</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.adminChip}
+                    onPress={() => {
+                      setActionBill(item);
+                      setActionModalMode('CANCEL');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel Bill"
+                  >
+                    <Ionicons name="close-circle-outline" size={12} color={colors.danger} />
+                    <Text style={[styles.adminChipText, { color: colors.danger }]}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : isPaid ? (
+                <TouchableOpacity
+                  style={styles.reverseChip}
+                  onPress={() => handleUnpayBill(item)}
+                  disabled={unpayingBillId === item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reverse Payment"
+                >
+                  {unpayingBillId === item.id ? (
+                    <ActivityIndicator size="small" color={tones.danger.fg} />
                   ) : (
                     <>
                       <Ionicons
-                        name="share-outline"
-                        size={14}
-                        color={colors.primary}
-                        style={{ marginRight: 4 }}
+                        name="arrow-undo-outline"
+                        size={12}
+                        color={tones.danger.fg}
+                        style={{ marginRight: 3 }}
                       />
-                      <Text style={styles.shareBtnText}>
-                        {strings.shareReceiptPdf || 'Share Receipt'}
-                      </Text>
+                      <Text style={styles.reverseChipText}>Reverse Payment</Text>
                     </>
                   )}
                 </TouchableOpacity>
-              </View>
-            </View>
-          ) : isCancelled || isWaived ? (
-            <View style={styles.inactiveActionRow}>
-              <StatusBadge
-                label={isCancelled ? 'CANCELLED' : 'WAIVED'}
-                tone={isCancelled ? 'neutral' : 'warning'}
-                icon={
-                  <Ionicons
-                    name={isCancelled ? 'close-circle' : 'shield-checkmark'}
-                    size={12}
-                    color={isCancelled ? colors.muted : tones.warning.fg}
-                  />
-                }
-              />
-
-              {isAdmin ? (
+              ) : (
                 <TouchableOpacity
-                  style={styles.reopenBtn}
+                  style={styles.reopenChip}
                   onPress={() => handleReopenBill(item)}
                   disabled={reopeningBillId === item.id}
                   accessibilityRole="button"
@@ -521,122 +633,19 @@ export default function BillsScreen({ navigation: _navigation, route }) {
                     <>
                       <Ionicons
                         name="refresh-outline"
-                        size={13}
+                        size={12}
                         color={colors.primary}
                         style={{ marginRight: 3 }}
                       />
-                      <Text style={styles.reopenBtnText}>Reopen</Text>
+                      <Text style={styles.reopenChipText}>Reopen Bill</Text>
                     </>
                   )}
                 </TouchableOpacity>
-              ) : null}
+              )}
             </View>
-          ) : (
-            <View style={styles.pendingActionRow}>
-              <StatusBadge
-                label="Pending"
-                tone="danger"
-                icon={
-                  <Ionicons
-                    name="time-outline"
-                    size={12}
-                    color={tones.danger.fg}
-                  />
-                }
-              />
-
-              <View style={styles.pendingButtonsRow}>
-                {isAdmin ? (
-                  <>
-                    <TouchableOpacity
-                      style={styles.billMiniActionBtn}
-                      onPress={() => {
-                        setActionBill(item);
-                        setActionModalMode('EDIT');
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Edit Bill"
-                    >
-                      <Ionicons name="pencil-outline" size={13} color={colors.primary} />
-                      <Text style={styles.billMiniActionText}>Edit</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.billMiniActionBtn}
-                      onPress={() => {
-                        setActionBill(item);
-                        setActionModalMode('WAIVE');
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Waive Bill"
-                    >
-                      <Ionicons name="shield-outline" size={13} color={tones.warning.fg} />
-                      <Text style={[styles.billMiniActionText, { color: tones.warning.fg }]}>Waive</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.billMiniActionBtn}
-                      onPress={() => {
-                        setActionBill(item);
-                        setActionModalMode('CANCEL');
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cancel Bill"
-                    >
-                      <Ionicons name="close-circle-outline" size={13} color={colors.danger} />
-                      <Text style={[styles.billMiniActionText, { color: colors.danger }]}>Cancel</Text>
-                    </TouchableOpacity>
-                  </>
-                ) : null}
-
-                <TouchableOpacity
-                  style={styles.shareBtn}
-                  onPress={() => handleShareBill(item)}
-                  disabled={sharingPdfBillId === item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.shareBillPdf || 'Share Bill PDF'}
-                >
-                  {sharingPdfBillId === item.id ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  ) : (
-                    <>
-                      <Ionicons
-                        name="share-outline"
-                        size={14}
-                        color={colors.primary}
-                        style={{ marginRight: 4 }}
-                      />
-                      <Text style={styles.shareBtnText}>
-                        {strings.shareBillPdf || 'Share Bill'}
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-
-                {isAdmin ? (
-                  <TouchableOpacity
-                    style={styles.payBtn}
-                    onPress={() => handlePayBill(item)}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel={strings.recordPayment || 'Record Payment'}
-                  >
-                    <Ionicons
-                      name="wallet-outline"
-                      size={14}
-                      color={colors.white}
-                      style={{ marginRight: 4 }}
-                    />
-                    <Text style={styles.payBtnText}>
-                      {strings.recordPayment || 'Record Payment'}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-          )}
+          ) : null}
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -688,21 +697,18 @@ export default function BillsScreen({ navigation: _navigation, route }) {
           label={strings.billedLabel || 'Billed'}
           value={formatPaiseToRupees(summary?.totalBilledPaise || 0)}
           subtitle={`${summary?.totalBillsCount || 0} bills`}
-          containerStyle={{ marginRight: spacing.xs }}
         />
         <MetricCard
           label={strings.collectedLabel || 'Collected'}
           value={formatPaiseToRupees(summary?.totalCollectedPaise || 0)}
           subtitle={`${summary?.paidBillsCount || 0} paid`}
           tone="success"
-          containerStyle={{ marginHorizontal: spacing.xs / 2 }}
         />
         <MetricCard
           label={strings.pendingLabel || 'Pending'}
           value={formatPaiseToRupees(summary?.totalPendingPaise || 0)}
           subtitle={`${summary?.pendingBillsCount || 0} unpaid`}
           tone="danger"
-          containerStyle={{ marginLeft: spacing.xs }}
         />
       </View>
 
@@ -871,6 +877,16 @@ export default function BillsScreen({ navigation: _navigation, route }) {
           setActionBill(null);
           await fetchData({ isRefresh: true });
         }}
+      />
+
+      {/* Interactive Bill / Receipt Preview Modal */}
+      <BillPreviewModal
+        visible={previewModalVisible}
+        bill={previewBill}
+        consumer={previewBill?.consumer}
+        gp={previewBill?.gp}
+        onClose={() => setPreviewModalVisible(false)}
+        onPay={(b) => handlePayBill(b)}
       />
     </View>
   );
@@ -1052,36 +1068,128 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.text,
   },
-  cardFooterRow: {
+  viewPromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  viewPromptText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+    marginRight: 2,
+  },
+  cardFooter: {
     marginTop: spacing.sm,
     paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
     borderTopColor: '#F8FAFC',
   },
-  paidInfoRow: {
+  footerMainRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
   },
-  shareBtn: {
+  statusBadgeContainer: {
+    flex: 1,
+    marginRight: spacing.xs,
+  },
+  footerPrimaryActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  shareTextBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.primary,
     backgroundColor: tones.info.bg,
   },
-  shareBtnText: {
+  shareTextBtnText: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.primary,
   },
-  pendingButtonsRow: {
+  payBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    minHeight: 28,
+  },
+  payBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  footerAdminRow: {
+    marginTop: spacing.xs + 2,
+    paddingTop: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  adminActionChips: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  adminChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 3,
+  },
+  adminChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  reverseChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: tones.danger.bg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.2)',
+    gap: 3,
+  },
+  reverseChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: tones.danger.fg,
+  },
+  reopenChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: tones.info.bg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.2)',
+    gap: 3,
+  },
+  reopenChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
   },
   guardContainer: {
     flex: 1,
@@ -1102,45 +1210,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'center',
     lineHeight: 20,
-  },
-  pendingActionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  payBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.sm + 2,
-    minHeight: 32,
-  },
-  payBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.white,
-  },
-  paidActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  reverseBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: tones.danger.bg,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.2)',
-  },
-  reverseBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: tones.danger.fg,
   },
   emptyCard: {
     backgroundColor: colors.white,
@@ -1194,41 +1263,5 @@ const styles = StyleSheet.create({
     color: colors.muted,
     flex: 1,
     fontStyle: 'italic',
-  },
-  inactiveActionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reopenBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: tones.info.bg,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.2)',
-  },
-  reopenBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  billMiniActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.background,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 3,
-  },
-  billMiniActionText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
   },
 });

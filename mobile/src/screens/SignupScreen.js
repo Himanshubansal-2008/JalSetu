@@ -8,7 +8,9 @@ import {
   Platform,
   ScrollView,
   Alert,
+  StatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import FormField from '../components/FormField';
 import PrimaryButton from '../components/PrimaryButton';
@@ -93,12 +95,25 @@ export default function SignupScreen({ navigation }) {
     }
   };
 
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
+  );
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: Math.max(topInset + 16, 32), paddingBottom: Math.max(insets.bottom + 16, 32) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.title}>{strings.appName}</Text>
         <Text style={styles.subtitle}>{strings.createAccount}</Text>
 

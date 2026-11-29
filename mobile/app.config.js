@@ -1,16 +1,34 @@
+const { withGradleProperties } = require('@expo/config-plugins');
+
+function withCustomGradleProperties(config) {
+  return withGradleProperties(config, (modConfig) => {
+    const propsToSet = {
+      'android.enableMinifyInReleaseBuilds': 'false',
+      'android.enableShrinkResourcesInReleaseBuilds': 'false',
+    };
+
+    Object.entries(propsToSet).forEach(([key, value]) => {
+      const existing = modConfig.modResults.find((item) => item.key === key);
+      if (existing) {
+        existing.value = value;
+      } else {
+        modConfig.modResults.push({
+          type: 'property',
+          key,
+          value,
+        });
+      }
+    });
+
+    return modConfig;
+  });
+}
+
 module.exports = ({ config } = {}) => {
   const baseConfig = config || {};
   const googleMapsApiKey = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '').trim();
 
-  // Validate at build/export time so we never silently ship a blank map APK
-  if (!googleMapsApiKey || googleMapsApiKey.startsWith('AIzaSyDummyKey')) {
-    console.warn(
-      '\n⚠️  [JalSetu Build Warning]: EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is unset or using a dummy placeholder.' +
-      '\n   Standalone Android APK Google Maps tiles may render blank without a valid production API key.\n'
-    );
-  }
-
-  return {
+  const updatedConfig = {
     ...baseConfig,
     android: {
       ...baseConfig.android,
@@ -27,7 +45,10 @@ module.exports = ({ config } = {}) => {
         'android.permission.READ_MEDIA_IMAGES',
         'android.permission.ACCESS_FINE_LOCATION',
         'android.permission.ACCESS_COARSE_LOCATION',
+        'android.permission.POST_NOTIFICATIONS',
       ],
     },
   };
+
+  return withCustomGradleProperties(updatedConfig);
 };
