@@ -65,7 +65,12 @@ export default function MetricCard({
         ) : null}
       </View>
 
-      <Text style={[styles.value, { color: valueColor }]} numberOfLines={1}>
+      <Text
+        style={[styles.value, { color: valueColor }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+      >
         {value}
       </Text>
 

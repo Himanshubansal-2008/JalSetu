@@ -8,11 +8,10 @@
  * - Governance: Super Admin profile, audit logs & system controls
  */
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Platform } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import apiClient from '../api/apiClient';
 import MainAdminOverviewScreen from '../screens/MainAdminOverviewScreen';
 import MainAdminApprovalsScreen from '../screens/MainAdminApprovalsScreen';
 import MainAdminPanchayatsScreen from '../screens/MainAdminPanchayatsScreen';
@@ -22,30 +21,10 @@ import { colors } from '../theme';
 const Tab = createBottomTabNavigator();
 
 export default function MainAdminTabs() {
-  const [pendingCount, setPendingCount] = useState(0);
-
-  // Poll or fetch pending queue count on tab mount
-  useEffect(() => {
-    let isMounted = true;
-    apiClient
-      .get('/gps/pending')
-      .then((res) => {
-        if (isMounted) {
-          const list = res.data?.pendingGps || [];
-          setPendingCount(list.length);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        tabBarActiveTintColor: '#B45309', // amber/gold for Main Admin
+        tabBarActiveTintColor: colors.primary, // signature JalSetu blue, matching Admin and Worker
         tabBarInactiveTintColor: colors.muted,
         headerShown: false,
         tabBarStyle: {
@@ -62,7 +41,7 @@ export default function MainAdminTabs() {
         tabBarIcon: ({ color, size, focused }) => {
           let iconName = 'ellipse-outline';
           if (route.name === 'OverviewTab') {
-            iconName = focused ? 'speedometer' : 'speedometer-outline';
+            iconName = focused ? 'home' : 'home-outline';
           } else if (route.name === 'ApprovalsTab') {
             iconName = focused ? 'checkbox' : 'checkbox-outline';
           } else if (route.name === 'PanchayatsTab') {
@@ -78,7 +57,7 @@ export default function MainAdminTabs() {
         name="OverviewTab"
         component={MainAdminOverviewScreen}
         options={{
-          tabBarLabel: 'Overview',
+          tabBarLabel: 'Home',
         }}
       />
       <Tab.Screen
@@ -86,13 +65,6 @@ export default function MainAdminTabs() {
         component={MainAdminApprovalsScreen}
         options={{
           tabBarLabel: 'Approvals',
-          tabBarBadge: pendingCount > 0 ? pendingCount : undefined,
-          tabBarBadgeStyle: {
-            backgroundColor: '#B45309',
-            color: '#FFFFFF',
-            fontSize: 10,
-            fontWeight: '800',
-          },
         }}
       />
       <Tab.Screen

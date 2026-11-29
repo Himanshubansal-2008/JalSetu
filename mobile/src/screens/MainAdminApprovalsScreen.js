@@ -243,8 +243,10 @@ export default function MainAdminApprovalsScreen({ navigation: _navigation }) {
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <Text style={styles.headerTitle}>Pending GP Approvals</Text>
-          <View style={styles.badgeCount}>
-            <Text style={styles.badgeCountText}>{pendingGps.length}</Text>
+          <View style={[styles.badgeCount, pendingGps.length === 0 && styles.badgeCountZero]}>
+            <Text style={[styles.badgeCountText, pendingGps.length === 0 && styles.badgeCountTextZero]}>
+              {pendingGps.length}
+            </Text>
           </View>
         </View>
         <Text style={styles.headerSubtitle}>
@@ -404,16 +406,22 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   badgeCount: {
-    backgroundColor: '#B45309',
+    backgroundColor: colors.primary,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
     paddingVertical: 2,
     marginLeft: 8,
   },
+  badgeCountZero: {
+    backgroundColor: tones.neutral.bg,
+  },
   badgeCountText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
+  },
+  badgeCountTextZero: {
+    color: tones.neutral.fg,
   },
   headerSubtitle: {
     fontSize: 13,
@@ -487,9 +495,9 @@ const styles = StyleSheet.create({
   callButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: tones.info.fg,
+    backgroundColor: '#0284C7',
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: radius.sm,
   },
   callButtonText: {
@@ -511,8 +519,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
     borderWidth: 1,
     borderColor: '#FCA5A5',
-    paddingVertical: 10,
-    borderRadius: radius.sm,
+    paddingVertical: 12,
+    borderRadius: radius.sm + 2,
   },
   declineBtnText: {
     color: colors.danger,
@@ -525,8 +533,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.success || '#16A34A',
-    paddingVertical: 10,
-    borderRadius: radius.sm,
+    paddingVertical: 12,
+    borderRadius: radius.sm + 2,
   },
   approveBtnText: {
     color: '#FFFFFF',

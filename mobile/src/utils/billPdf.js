@@ -9,7 +9,7 @@
 
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 import { formatPaiseToRupees } from './currency';
 import { useAuthStore } from '../store/authStore';
 
@@ -385,6 +385,61 @@ export function generateBillHtml({ bill, consumer, gp } = {}) {
 }
 
 /**
+ * Formats a bill into a clean, WhatsApp/SMS-ready text summary and opens the system Share sheet.
+ */
+export async function shareBillText({ bill, consumer, gp } = {}) {
+  if (!bill) {
+    Alert.alert('Error', 'No bill data provided to share.');
+    return { success: false };
+  }
+
+  const authState = useAuthStore.getState();
+  const resolvedGp = gp || bill.gp || authState.gp || authState.user?.gp || {};
+  const resolvedConsumer = consumer || bill.consumer || {};
+
+  const isPaid = bill.status === 'PAID';
+  const billIdShort = bill.id ? bill.id.slice(0, 8).toUpperCase() : '00000000';
+  const billNumber = bill.billNumber || `BILL-${billIdShort}`;
+  const billingMonth = formatMonthName(bill.month);
+  const amountFormatted = formatPaiseToRupees(bill.amountPaise || 0);
+
+  const lines = [
+    `💧 *JalSetu - ${isPaid ? 'Water Tax Payment Receipt' : 'Water Supply Bill'}*`,
+    `🏢 *Gram Panchayat:* ${resolvedGp.name || 'Gram Panchayat Water Supply'}`,
+    resolvedGp.village ? `📍 *Location:* ${resolvedGp.village}${resolvedGp.district ? `, ${resolvedGp.district}` : ''}` : '',
+    `--------------------------------`,
+    `👤 *Consumer:* ${resolvedConsumer.name || 'Consumer'}`,
+    resolvedConsumer.houseNumber ? `🏠 *House No:* ${resolvedConsumer.houseNumber}` : '',
+    resolvedConsumer.phone ? `📱 *Phone:* ${resolvedConsumer.phone}` : '',
+    `📄 *Bill No:* ${billNumber}`,
+    `📅 *Billing Month:* ${billingMonth}`,
+    `💰 *Amount:* ${amountFormatted}`,
+    `📌 *Status:* ${isPaid ? '✅ PAID' : '⏳ PENDING'}`,
+    isPaid && bill.paidAt ? `🗓️ *Paid On:* ${formatPaymentDate(bill.paidAt)} (${bill.mode || 'Cash'})` : '',
+    isPaid && bill.reference ? `🔖 *Ref / UTR:* ${bill.reference}` : '',
+    !isPaid && resolvedGp.upiId ? `💳 *UPI ID for Payment:* ${resolvedGp.upiId}` : '',
+    `--------------------------------`,
+    !isPaid
+      ? `Please pay your water supply bill promptly to support uninterrupted tap water.`
+      : `Thank you for paying your water charges!`,
+    `_Generated via JalSetu JJM Platform_`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const res = await Share.share({
+      message: lines,
+      title: `${isPaid ? 'Payment Receipt' : 'Water Bill'} - ${resolvedConsumer.name || 'Consumer'}`,
+    });
+    return { success: true, res };
+  } catch (err) {
+    Alert.alert('Sharing Failed', err?.message || 'Could not open share sheet.');
+    return { success: false, error: err };
+  }
+}
+
+/**
  * Generates an A4/receipt PDF using expo-print and opens the native WhatsApp-ready share sheet.
  *
  * @param {Object} params
@@ -406,8 +461,14 @@ export async function generateAndShareBillPdf({ bill, consumer, gp } = {}) {
     // Print to file in application cache
     const { uri } = await Print.printToFileAsync({ html });
 
-    // Check if device supports native sharing
-    const isAvailable = await Sharing.isAvailableAsync();
+    // Check if device supports native file sharing
+    let isAvailable = false;
+    try {
+      isAvailable = await Sharing.isAvailableAsync();
+    } catch (_) {
+      isAvailable = false;
+    }
+
     if (isAvailable) {
       await Sharing.shareAsync(uri, {
         mimeType: 'application/pdf',
@@ -416,24 +477,27 @@ export async function generateAndShareBillPdf({ bill, consumer, gp } = {}) {
       });
       return { success: true, uri };
     } else {
-      Alert.alert(
-        'Sharing Unavailable',
-        `PDF generated at: ${uri}\nSharing is not supported on this platform.`
-      );
-      return { success: false, uri, reason: 'unsupported' };
+      // Fallback seamlessly to native text summary sharing
+      return await shareBillText({ bill, consumer, gp });
     }
   } catch (err) {
-    Alert.alert(
-      'PDF Generation Failed',
-      err?.message || 'Could not generate or share the PDF. Please try again.'
-    );
-    return { success: false, error: err };
+    // If PDF engine fails, attempt text share fallback before displaying error
+    try {
+      return await shareBillText({ bill, consumer, gp });
+    } catch (_) {
+      Alert.alert(
+        'PDF Generation Failed',
+        err?.message || 'Could not generate or share the PDF. Please try again.'
+      );
+      return { success: false, error: err };
+    }
   }
 }
 
 export default {
   generateBillHtml,
   generateAndShareBillPdf,
+  shareBillText,
   formatMonthName,
   formatPaymentDate,
 };

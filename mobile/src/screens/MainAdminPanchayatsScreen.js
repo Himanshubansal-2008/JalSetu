@@ -359,12 +359,12 @@ const styles = StyleSheet.create({
   statsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    justifyContent: 'space-between',
+    rowGap: 8,
     marginVertical: spacing.xs,
   },
   statChip: {
-    flex: 1,
-    minWidth: '45%',
+    width: '48.5%',
     backgroundColor: '#F8FAFC',
     borderRadius: radius.sm,
     padding: 8,

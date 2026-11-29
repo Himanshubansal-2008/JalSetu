@@ -28,10 +28,9 @@ import ErrorBanner from '../components/ErrorBanner';
 
 export default function FinanceScreen({ navigation }) {
   const user = useAuthStore((state) => state.user);
-  const isAdmin =
-    user?.role === 'ADMIN' ||
-    user?.role === 'admin' ||
-    user?.role?.toUpperCase() === 'ADMIN';
+  const role = (user?.role || '').toUpperCase();
+  const isSuperAdmin = role === 'SUPER_ADMIN' || Boolean(user?.isSuperAdmin || user?.isMainAdmin);
+  const isAdmin = role === 'ADMIN' || isSuperAdmin;
 
   // Compute current month string "YYYY-MM" and display label
   const now = new Date();

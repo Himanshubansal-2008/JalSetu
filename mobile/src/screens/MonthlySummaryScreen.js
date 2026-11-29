@@ -61,10 +61,9 @@ function formatMonthName(monthStr) {
 
 export default function MonthlySummaryScreen({ route, navigation }) {
   const user = useAuthStore((state) => state.user);
-  const isAdmin =
-    user?.role === 'ADMIN' ||
-    user?.role === 'admin' ||
-    user?.role?.toUpperCase() === 'ADMIN';
+  const role = (user?.role || '').toUpperCase();
+  const isSuperAdmin = role === 'SUPER_ADMIN' || Boolean(user?.isSuperAdmin || user?.isMainAdmin);
+  const isAdmin = role === 'ADMIN' || isSuperAdmin;
 
   // Compute default current month
   const now = new Date();

@@ -36,8 +36,9 @@ import { colors, tones, spacing, radius } from '../theme';
 
 export default function ManageWorkersScreen({ navigation }) {
   const user = useAuthStore((state) => state.user);
-  const role = (user?.role || '').toLowerCase();
-  const isAdmin = role === 'admin';
+  const role = (user?.role || '').toUpperCase();
+  const isSuperAdmin = role === 'SUPER_ADMIN' || Boolean(user?.isSuperAdmin || user?.isMainAdmin);
+  const isAdmin = role === 'ADMIN' || isSuperAdmin;
 
   // Workers data & list states
   const [workers, setWorkers] = useState([]);

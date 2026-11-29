@@ -3,14 +3,13 @@
  * Profile, platform governance, and system settings panel for Main Administrator.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
   Alert,
-  ActivityIndicator,
   StyleSheet,
   StatusBar,
   Platform,
@@ -18,14 +17,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '../store/authStore';
-import apiClient, { getErrorMessage } from '../api/apiClient';
 import { colors, tones, spacing, radius } from '../theme';
 
 export default function MainAdminProfileScreen({ navigation }) {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-
-  const [resetting, setResetting] = useState(false);
 
   // Logout action with native confirmation
   const handleLogout = () => {
@@ -41,32 +37,6 @@ export default function MainAdminProfileScreen({ navigation }) {
             try {
               await logout();
             } catch (_) {}
-          },
-        },
-      ]
-    );
-  };
-
-  // Reset all demo data action
-  const handleResetDemoData = () => {
-    Alert.alert(
-      'Reset Demo Datasets',
-      'This will re-initialize the demo dataset (Gram Panchayat Shirur, 15 assets, 8 inventory items, 20 consumers, and financial entries) to a clean starting state.\n\nContinue?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Dataset',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setResetting(true);
-              await apiClient.post('/admin/demo/reset');
-              Alert.alert('Reset Complete', 'Demo datasets have been reset successfully to clean initial state!');
-            } catch (err) {
-              Alert.alert('Reset Failed', getErrorMessage(err));
-            } finally {
-              setResetting(false);
-            }
           },
         },
       ]
@@ -105,7 +75,7 @@ export default function MainAdminProfileScreen({ navigation }) {
               <Text style={styles.phoneText}>{user?.phone || ''}</Text>
             </View>
             <View style={styles.roleBadge}>
-              <Ionicons name="shield-checkmark" size={12} color="#92400E" style={{ marginRight: 4 }} />
+              <Ionicons name="shield-checkmark" size={12} color={colors.primary} style={{ marginRight: 4 }} />
               <Text style={styles.roleBadgeText}>PLATFORM SUPER ADMIN</Text>
             </View>
           </View>
@@ -149,8 +119,8 @@ export default function MainAdminProfileScreen({ navigation }) {
             onPress={() => navigation.navigate('ApprovalsTab')}
             activeOpacity={0.7}
           >
-            <View style={[styles.shortcutIconBox, { backgroundColor: '#FEF3C7' }]}>
-              <Ionicons name="time" size={18} color="#B45309" />
+            <View style={[styles.shortcutIconBox, { backgroundColor: tones.warning.bg }]}>
+              <Ionicons name="time" size={18} color={tones.warning.fg} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.shortcutTitle}>Pending Approvals Queue</Text>
@@ -172,30 +142,6 @@ export default function MainAdminProfileScreen({ navigation }) {
               <Text style={styles.shortcutDesc}>Inspect operations, staff, and tax revenue</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </TouchableOpacity>
-        </View>
-
-        {/* System & Maintenance Actions */}
-        <View style={styles.card}>
-          <View style={styles.cardTitleRow}>
-            <Ionicons name="settings-outline" size={18} color={colors.primary} style={{ marginRight: 8 }} />
-            <Text style={styles.cardTitle}>System Maintenance</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.resetButton}
-            onPress={handleResetDemoData}
-            disabled={resetting}
-            activeOpacity={0.8}
-          >
-            {resetting ? (
-              <ActivityIndicator size="small" color="#B45309" />
-            ) : (
-              <>
-                <Ionicons name="refresh-circle" size={20} color="#B45309" style={{ marginRight: 8 }} />
-                <Text style={styles.resetButtonText}>Reset Demo Datasets to Default</Text>
-              </>
-            )}
           </TouchableOpacity>
         </View>
 
@@ -260,7 +206,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#B45309', // amber/gold
+    backgroundColor: colors.primary, // signature JalSetu blue, matching Admin/Worker
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: spacing.md,
@@ -286,18 +232,18 @@ const styles = StyleSheet.create({
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: tones.info.bg,
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: 'rgba(11, 107, 203, 0.2)',
   },
   roleBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#92400E',
+    color: colors.primary,
   },
   card: {
     backgroundColor: colors.white,
@@ -357,21 +303,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.muted,
     marginTop: 1,
-  },
-  resetButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    borderRadius: radius.sm,
-    paddingVertical: 12,
-  },
-  resetButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#92400E',
   },
   logoutButton: {
     flexDirection: 'row',

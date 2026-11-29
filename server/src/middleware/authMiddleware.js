@@ -109,7 +109,7 @@ const requireRole = (...roles) => {
   };
 };
 
-const requireAdmin = requireRole('ADMIN');
+const requireAdmin = requireRole('ADMIN', 'SUPER_ADMIN');
 const requireSuperAdmin = requireRole('SUPER_ADMIN');
 
 module.exports = {
