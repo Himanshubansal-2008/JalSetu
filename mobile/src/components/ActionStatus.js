@@ -11,7 +11,13 @@ import { strings } from '../strings';
  * - saved: small green check + "Saved"
  * - failed: small warning icon + error message + inline "Retry" button
  */
-export default function ActionStatus({ status, errorMessage, onRetry, style }) {
+export default function ActionStatus({
+  status,
+  errorMessage,
+  hasHttpResponse = false,
+  onRetry,
+  style,
+}) {
   if (!status || status === 'idle') {
     return null;
   }
@@ -38,9 +44,14 @@ export default function ActionStatus({ status, errorMessage, onRetry, style }) {
     return (
       <View style={[styles.container, styles.failedContainer, style]}>
         <Ionicons name="alert-circle" size={16} color={tones.danger.fg} style={styles.iconSpacing} />
-        <Text style={styles.failedText} numberOfLines={2}>
-          {errorMessage || strings.actionFailed || 'Action failed'}
-        </Text>
+        <View style={styles.failedTextCol}>
+          <Text style={styles.failedText} numberOfLines={2}>
+            {errorMessage || strings.actionFailed || 'Action failed'}
+          </Text>
+          {hasHttpResponse ? (
+            <Text style={styles.retryHintText}>{strings.retryHint}</Text>
+          ) : null}
+        </View>
         {onRetry ? (
           <TouchableOpacity
             style={styles.retryButton}
@@ -90,10 +101,17 @@ const styles = StyleSheet.create({
     backgroundColor: tones.danger.bg,
     flexWrap: 'wrap',
   },
+  failedTextCol: {
+    flex: 1,
+  },
   failedText: {
     fontSize: 13,
     color: tones.danger.fg,
-    flex: 1,
+  },
+  retryHintText: {
+    fontSize: 11,
+    color: tones.danger.fg,
+    marginTop: 2,
   },
   retryButton: {
     marginLeft: spacing.sm,

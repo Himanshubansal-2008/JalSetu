@@ -30,16 +30,6 @@ router.get('/:id', getInventoryItem);
 // Create item: ADMIN only
 router.post('/', requireAdmin, createInventoryItem);
 
-// Unified transactions endpoint: POST /api/inventory/transactions
-router.post('/transactions', idempotencyMiddleware, async (req, res, next) => {
-  const { type, itemId, id } = req.body || {};
-  req.params.id = itemId || id;
-  if (type === 'IN') {
-    return requireAdmin(req, res, () => stockIn(req, res, next));
-  }
-  return stockOut(req, res, next);
-});
-
 // Stock IN: ADMIN only
 router.post('/:id/in', requireAdmin, idempotencyMiddleware, stockIn);
 

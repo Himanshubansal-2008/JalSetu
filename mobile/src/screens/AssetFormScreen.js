@@ -46,6 +46,8 @@ import { strings } from '../strings';
 import { saveDraft, loadDraft, clearDraft } from '../utils/storage';
 import { notifyAssetFault } from '../services/notificationService';
 import { colors, spacing, radius } from '../theme';
+import { useActionStatus } from '../hooks/useActionStatus';
+import ActionStatus from '../components/ActionStatus';
 
 function hasUnsavedChanges(form, base) {
   if (!base) return false;
@@ -83,7 +85,6 @@ export default function AssetFormScreen({ route, navigation }) {
 
   // UI & Loading states
   const [loadingAsset, setLoadingAsset] = useState(isEdit);
-  const [submitting, setSubmitting] = useState(false);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [notFound, setNotFound] = useState(false);
@@ -92,6 +93,18 @@ export default function AssetFormScreen({ route, navigation }) {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [localPreviewUri, setLocalPreviewUri] = useState(null);
+  const uploadedPhotoRef = useRef(null);
+
+  // Action status for Save / Retry
+  const {
+    status: actionStatus,
+    errorMessage: actionError,
+    hasHttpResponse,
+    idempotencyKey,
+    execute: executeAction,
+    retry: retryAction,
+    isSaving: submitting,
+  } = useActionStatus();
 
   // Map picker modal state
   const [mapModalVisible, setMapModalVisible] = useState(false);
@@ -183,7 +196,7 @@ export default function AssetFormScreen({ route, navigation }) {
       const base = isEdit ? original : emptyForm();
       if (!base) return;
 
-      if (!hasUnsavedChanges(form, base)) {
+      if (!hasUnsavedChanges(form, base) && !localPreviewUri) {
         return;
       }
 
@@ -207,7 +220,7 @@ export default function AssetFormScreen({ route, navigation }) {
     });
 
     return unsubscribe;
-  }, [navigation, form, original, isEdit]);
+  }, [navigation, form, original, isEdit, localPreviewUri]);
 
   // Field change helpers with automatic local draft persistence
   const updateField = (field, value) => {
@@ -384,11 +397,17 @@ export default function AssetFormScreen({ route, navigation }) {
   };
 
   const handleTypeChange = (newType) => {
-    setForm((prev) => ({
-      ...prev,
-      type: newType,
-      attributes: {}, // Reset attributes on type change
-    }));
+    setForm((prev) => {
+      const next = {
+        ...prev,
+        type: newType,
+        attributes: {}, // Reset attributes on type change
+      };
+      if (!isEdit) {
+        saveDraft('new_asset', next);
+      }
+      return next;
+    });
     setSubmitError('');
     setInfoMessage('');
     if (errors.type) {
@@ -401,13 +420,19 @@ export default function AssetFormScreen({ route, navigation }) {
   };
 
   const updateAttribute = (attrKey, value) => {
-    setForm((prev) => ({
-      ...prev,
-      attributes: {
-        ...prev.attributes,
-        [attrKey]: value,
-      },
-    }));
+    setForm((prev) => {
+      const next = {
+        ...prev,
+        attributes: {
+          ...prev.attributes,
+          [attrKey]: value,
+        },
+      };
+      if (!isEdit) {
+        saveDraft('new_asset', next);
+      }
+      return next;
+    });
     setSubmitError('');
     setInfoMessage('');
     if (errors.attributes && errors.attributes[attrKey]) {
@@ -419,47 +444,24 @@ export default function AssetFormScreen({ route, navigation }) {
     }
   };
 
-  // Photo handlers
-  const performUpload = async (uri) => {
-    setUploading(true);
-    setUploadProgress(0);
-    try {
-      const secureUrl = await uploadToCloudinary(uri, (progress) => {
-        setUploadProgress(progress);
-      });
-      setForm((prev) => ({ ...prev, photoUrl: secureUrl }));
-      setUploading(false);
-    } catch (err) {
-      setUploading(false);
-      Alert.alert(
-        strings.uploadFailedTitle,
-        strings.uploadFailedMessage,
-        [
-          { text: strings.cancel, style: 'cancel' },
-          {
-            text: strings.retry,
-            onPress: () => performUpload(uri),
-          },
-        ]
-      );
-    }
-  };
-
+  // Photo handlers: keep only local URI on pick; upload happens on Save
   const handlePickPhoto = async () => {
-    if (uploading) return;
+    if (uploading || submitting) return;
     try {
       const photo = await pickAndCompressPhoto();
       if (!photo || !photo.uri) return;
 
+      uploadedPhotoRef.current = null;
       setLocalPreviewUri(photo.uri);
-      await performUpload(photo.uri);
+      setForm((prev) => ({ ...prev, photoUrl: '' }));
     } catch (err) {
       Alert.alert(strings.uploadFailedTitle, getErrorMessage(err));
     }
   };
 
   const handleRemovePhoto = () => {
-    if (uploading) return;
+    if (uploading || submitting) return;
+    uploadedPhotoRef.current = null;
     setLocalPreviewUri(null);
     setUploadProgress(0);
     setForm((prev) => ({ ...prev, photoUrl: '' }));
@@ -467,7 +469,7 @@ export default function AssetFormScreen({ route, navigation }) {
 
   // Submit handler
   const handleSave = async () => {
-    if (submitting) return;
+    if (submitting || uploading) return;
 
     setSubmitError('');
     setInfoMessage('');
@@ -484,59 +486,91 @@ export default function AssetFormScreen({ route, navigation }) {
 
     setErrors({});
 
-    if (isEdit) {
-      const payload = buildUpdatePayload(form, original);
-      if (Object.keys(payload).length === 0) {
+    if (isEdit && !localPreviewUri) {
+      const initialPayload = buildUpdatePayload(form, original);
+      if (Object.keys(initialPayload).length === 0) {
         setInfoMessage(strings.noChangesToSave);
         return;
       }
+    }
 
-      setSubmitting(true);
-      try {
-        await apiClient.patch(`/assets/${assetId}`, payload);
-        saveSuccessRef.current = true;
-        if (payload.status === 'FAULTY') {
-          notifyAssetFault({
-            assetId,
-            assetName: form.name,
-            reason: form.statusNote || 'Asset status updated to faulty',
-          });
+    const res = await executeAction(async () => {
+      let currentForm = form;
+      if (localPreviewUri && !currentForm.photoUrl) {
+        if (
+          uploadedPhotoRef.current &&
+          uploadedPhotoRef.current.localUri === localPreviewUri
+        ) {
+          currentForm = { ...currentForm, photoUrl: uploadedPhotoRef.current.url };
+        } else {
+          setUploading(true);
+          setUploadProgress(0);
+          try {
+            const secureUrl = await uploadToCloudinary(
+              localPreviewUri,
+              (progress) => {
+                setUploadProgress(progress);
+              }
+            );
+            uploadedPhotoRef.current = {
+              localUri: localPreviewUri,
+              url: secureUrl,
+            };
+            currentForm = { ...currentForm, photoUrl: secureUrl };
+            setForm((prev) => ({ ...prev, photoUrl: secureUrl }));
+          } finally {
+            setUploading(false);
+          }
         }
-        navigation.goBack();
-      } catch (err) {
-        if (err?.response?.status === 401) {
-          useAuthStore.getState().logout();
-          return;
-        }
-        setSubmitError(getErrorMessage(err));
-      } finally {
-        setSubmitting(false);
       }
-    } else {
-      const payload = buildCreatePayload(form);
-      setSubmitting(true);
-      try {
-        const res = await apiClient.post('/assets', payload);
-        saveSuccessRef.current = true;
+
+      if (isEdit) {
+        const payload = buildUpdatePayload(currentForm, original);
+        if (Object.keys(payload).length === 0) {
+          return { noChanges: true };
+        }
+        await apiClient.patch(`/assets/${assetId}`, payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        });
+        return { payload };
+      }
+
+      const payload = buildCreatePayload(currentForm);
+      const response = await apiClient.post('/assets', payload, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+      return { payload, responseData: response.data };
+    });
+
+    if (res.success) {
+      if (res.data?.noChanges) {
+        setInfoMessage(strings.noChangesToSave);
+        return;
+      }
+      saveSuccessRef.current = true;
+      if (!isEdit) {
         clearDraft('new_asset');
-        const createdId = res.data?.asset?.id;
-        if (payload.status === 'FAULTY' && createdId) {
-          notifyAssetFault({
-            assetId: createdId,
-            assetName: form.name,
-            reason: form.statusNote || 'Newly created asset is faulty',
-          });
-        }
-        navigation.goBack();
-      } catch (err) {
-        if (err?.response?.status === 401) {
-          useAuthStore.getState().logout();
-          return;
-        }
-        setSubmitError(getErrorMessage(err));
-      } finally {
-        setSubmitting(false);
       }
+      const savedPayload = res.data?.payload;
+      const targetId = isEdit ? assetId : res.data?.responseData?.asset?.id;
+      if (savedPayload?.status === 'FAULTY' && targetId) {
+        notifyAssetFault({
+          assetId: targetId,
+          assetName: form.name,
+          reason:
+            form.statusNote ||
+            (isEdit
+              ? 'Asset status updated to faulty'
+              : 'Newly created asset is faulty'),
+        });
+      }
+      navigation.goBack();
+    } else {
+      if (res.error?.response?.status === 401) {
+        useAuthStore.getState().logout();
+        return;
+      }
+      setSubmitError(res.message);
     }
   };
 
@@ -917,6 +951,12 @@ export default function AssetFormScreen({ route, navigation }) {
 
         {/* Save Button */}
         <View style={styles.buttonContainer}>
+          <ActionStatus
+            status={actionStatus}
+            errorMessage={actionError}
+            hasHttpResponse={hasHttpResponse}
+            onRetry={retryAction}
+          />
           <PrimaryButton
             title={strings.save}
             onPress={handleSave}

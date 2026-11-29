@@ -17,7 +17,7 @@ router.use(authenticate);
 router.use(requireRole('ADMIN', 'WORKER'));
 
 // Asset routes open to both ADMIN and WORKER
-router.post('/', createAsset);
+router.post('/', idempotencyMiddleware, createAsset);
 router.get('/', listAssets);
 router.get('/:id', getAsset);
 router.patch('/:id', updateAsset);

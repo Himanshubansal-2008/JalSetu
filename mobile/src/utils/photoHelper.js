@@ -83,6 +83,41 @@ export async function compressPhoto(imageAsset) {
 }
 
 /**
+ * Shows a pre-permission explanation before invoking the OS permission prompt
+ * when permission has not yet been requested ('undetermined').
+ */
+function confirmPrePermission(title, message) {
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      message,
+      [
+        {
+          text: strings.cancel || 'Cancel',
+          style: 'cancel',
+          onPress: () => resolve(false),
+        },
+        {
+          text: strings.continueLabel || 'Continue',
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) }
+    );
+  });
+}
+
+function showOpenSettingsAlert(title, message) {
+  Alert.alert(title, message, [
+    { text: strings.cancel || 'Cancel', style: 'cancel' },
+    {
+      text: strings.openSettings || 'Open Settings',
+      onPress: () => Linking.openSettings().catch(() => {}),
+    },
+  ]);
+}
+
+/**
  * Picks or captures a photo from 'camera' or 'gallery', requests permissions,
  * and compresses it.
  *
@@ -102,19 +137,37 @@ export async function pickAndCompressPhoto(source) {
   }
 
   if (selectedSource === 'camera') {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert(
+    const perm = await ImagePicker.getCameraPermissionsAsync();
+    let finalStatus = perm.status;
+
+    if (finalStatus !== 'granted') {
+      if (perm.canAskAgain === false) {
+        showOpenSettingsAlert(
+          strings.cameraPermissionTitle || 'Camera Permission Needed',
+          strings.cameraPermissionMessage ||
+            'Camera permission is required to take photos. Please enable camera access in your device settings.'
+        );
+        return null;
+      }
+
+      if (finalStatus === 'undetermined') {
+        const proceed = await confirmPrePermission(
+          strings.cameraPermissionTitle || 'Camera Permission Needed',
+          strings.cameraPrePermissionMessage ||
+            'JalSetu needs camera access to capture site photos.'
+        );
+        if (!proceed) return null;
+      }
+
+      const requested = await ImagePicker.requestCameraPermissionsAsync();
+      finalStatus = requested.status;
+    }
+
+    if (finalStatus !== 'granted') {
+      showOpenSettingsAlert(
         strings.cameraPermissionTitle || 'Camera Permission Needed',
         strings.cameraPermissionMessage ||
-          'Camera permission is required to take photos. Please enable camera access in your device settings.',
-        [
-          { text: strings.cancel || 'Cancel', style: 'cancel' },
-          {
-            text: strings.openSettings || 'Open Settings',
-            onPress: () => Linking.openSettings().catch(() => {}),
-          },
-        ]
+          'Camera permission is required to take photos. Please enable camera access in your device settings.'
       );
       return null;
     }
@@ -132,19 +185,37 @@ export async function pickAndCompressPhoto(source) {
   }
 
   if (selectedSource === 'gallery') {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert(
+    const perm = await ImagePicker.getMediaLibraryPermissionsAsync();
+    let finalStatus = perm.status;
+
+    if (finalStatus !== 'granted') {
+      if (perm.canAskAgain === false) {
+        showOpenSettingsAlert(
+          strings.mediaLibraryPermissionTitle || 'Gallery Permission Needed',
+          strings.mediaLibraryPermissionMessage ||
+            'Photo gallery permission is required to select photos. Please enable media access in your device settings.'
+        );
+        return null;
+      }
+
+      if (finalStatus === 'undetermined') {
+        const proceed = await confirmPrePermission(
+          strings.mediaLibraryPermissionTitle || 'Gallery Permission Needed',
+          strings.galleryPrePermissionMessage ||
+            'JalSetu needs photo library access to attach existing site photos.'
+        );
+        if (!proceed) return null;
+      }
+
+      const requested = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      finalStatus = requested.status;
+    }
+
+    if (finalStatus !== 'granted') {
+      showOpenSettingsAlert(
         strings.mediaLibraryPermissionTitle || 'Gallery Permission Needed',
         strings.mediaLibraryPermissionMessage ||
-          'Photo gallery permission is required to select photos. Please enable media access in your device settings.',
-        [
-          { text: strings.cancel || 'Cancel', style: 'cancel' },
-          {
-            text: strings.openSettings || 'Open Settings',
-            onPress: () => Linking.openSettings().catch(() => {}),
-          },
-        ]
+          'Photo gallery permission is required to select photos. Please enable media access in your device settings.'
       );
       return null;
     }

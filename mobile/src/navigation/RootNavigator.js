@@ -1,5 +1,6 @@
-import React, { useEffect, useCallback } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useEffect, useCallback, useRef } from 'react';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../store/authStore';
@@ -11,13 +12,16 @@ import WorkerTabs from './WorkerTabs';
 import ManageWorkersScreen from '../screens/ManageWorkersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import { colors } from '../theme';
+import { strings } from '../strings';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import {
-  requestNotificationPermissions,
+  ensureNotificationChannel,
   registerNotificationNavigation,
   handleColdStartNotification,
   consumePendingNotificationTarget,
   startAlertPolling,
   stopAlertPolling,
+  pollAlerts,
 } from '../services/notificationService';
 
 export const navigationRef = createNavigationContainerRef();
@@ -29,10 +33,13 @@ export default function RootNavigator() {
   const loading = useAuthStore((state) => state.loading);
   const restore = useAuthStore((state) => state.restore);
 
-  // Restore stored session and setup notification permissions & deep-linking
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(true);
+  const insets = useSafeAreaInsets();
+
+  // Restore stored session and setup notification deep-linking (do NOT prompt for permission on mount)
   useEffect(() => {
     restore();
-    requestNotificationPermissions();
     const unsubscribe = registerNotificationNavigation(navigationRef);
     return () => {
       unsubscribe?.();
@@ -42,6 +49,7 @@ export default function RootNavigator() {
   // Background alert polling for remote events (e.g. worker reporting fault on site)
   useEffect(() => {
     if (user) {
+      ensureNotificationChannel();
       startAlertPolling();
     } else {
       stopAlertPolling();
@@ -50,6 +58,14 @@ export default function RootNavigator() {
       stopAlertPolling();
     };
   }, [user]);
+
+  // On reconnect: immediately poll alerts once.
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && user) {
+      pollAlerts();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, user]);
 
   // Handle cold-start notification tap and consume pending post-login notification target
   useEffect(() => {
@@ -91,35 +107,58 @@ export default function RootNavigator() {
   );
 
   return (
-    <NavigationContainer ref={navigationRef} onReady={onNavigationReady}>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {!user ? (
-          <>
-            <Stack.Screen name="Login" component={LoginScreen} />
-            <Stack.Screen name="Signup" component={SignupScreen} />
-          </>
-        ) : isSuperAdmin ? (
-          <>
-            <Stack.Screen name="MainAdminRoot" component={MainAdminTabs} />
-          </>
-        ) : isGpAdmin ? (
-          <>
-            <Stack.Screen name="AdminRoot" component={AdminTabs} />
-            <Stack.Screen name="ManageWorkers" component={ManageWorkersScreen} />
-            <Stack.Screen name="Profile" component={ProfileScreen} />
-          </>
-        ) : (
-          <>
-            <Stack.Screen name="WorkerRoot" component={WorkerTabs} />
-            <Stack.Screen name="Profile" component={ProfileScreen} />
-          </>
-        )}
-      </Stack.Navigator>
-    </NavigationContainer>
+    <View style={styles.root}>
+      {!isOnline ? (
+        <View style={[styles.offlineBanner, { paddingTop: Math.max(insets.top, 6) }]}>
+          <Text style={styles.offlineBannerText}>{strings.offlineBanner}</Text>
+        </View>
+      ) : null}
+      <NavigationContainer ref={navigationRef} onReady={onNavigationReady}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          {!user ? (
+            <>
+              <Stack.Screen name="Login" component={LoginScreen} />
+              <Stack.Screen name="Signup" component={SignupScreen} />
+            </>
+          ) : isSuperAdmin ? (
+            <>
+              <Stack.Screen name="MainAdminRoot" component={MainAdminTabs} />
+            </>
+          ) : isGpAdmin ? (
+            <>
+              <Stack.Screen name="AdminRoot" component={AdminTabs} />
+              <Stack.Screen name="ManageWorkers" component={ManageWorkersScreen} />
+              <Stack.Screen name="Profile" component={ProfileScreen} />
+            </>
+          ) : (
+            <>
+              <Stack.Screen name="WorkerRoot" component={WorkerTabs} />
+              <Stack.Screen name="Profile" component={ProfileScreen} />
+            </>
+          )}
+        </Stack.Navigator>
+      </NavigationContainer>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  offlineBanner: {
+    backgroundColor: '#B26A00',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 999,
+  },
+  offlineBannerText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
   loadingContainer: {
     flex: 1,
     backgroundColor: colors.background,

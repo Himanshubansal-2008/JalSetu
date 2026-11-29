@@ -11,7 +11,7 @@
  *   and Field Quick Actions (Add Asset, Add Note / Report Fault, Use Stock).
  */
 
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -32,7 +32,12 @@ import { useAuthStore } from '../store/authStore';
 import { formatPaiseToRupees } from '../utils/currency';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
-import { setActiveScreen, clearActiveScreen } from '../services/notificationService';
+import {
+  setActiveScreen,
+  clearActiveScreen,
+  requestNotificationPermissionsContextual,
+} from '../services/notificationService';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 // Formats "YYYY-MM" to readable "November 2026"
 function formatMonthName(monthStr) {
@@ -66,6 +71,18 @@ export default function HomeScreen({ navigation }) {
 
   const hasDataRef = useRef(false);
   const requestIdRef = useRef(0);
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(isOnline);
+  const isFocusedRef = useRef(false);
+  const hasPromptedNotifRef = useRef(false);
+
+  // Contextual notification permission prompt once user reaches Home dashboard
+  useEffect(() => {
+    if (user && !hasPromptedNotifRef.current) {
+      hasPromptedNotifRef.current = true;
+      requestNotificationPermissionsContextual();
+    }
+  }, [user]);
 
   // Fetch dashboard data from GET /api/dashboard
   const fetchDashboard = useCallback(
@@ -102,13 +119,23 @@ export default function HomeScreen({ navigation }) {
   // Re-fetch data on screen focus & track active screen
   useFocusEffect(
     useCallback(() => {
+      isFocusedRef.current = true;
       setActiveScreen('Home');
       fetchDashboard();
       return () => {
+        isFocusedRef.current = false;
         clearActiveScreen();
       };
     }, [fetchDashboard])
   );
+
+  // Refetch when transitioning from offline to online while focused
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && isFocusedRef.current) {
+      fetchDashboard();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, fetchDashboard]);
 
   const handleRefresh = useCallback(() => {
     fetchDashboard({ isRefresh: true });

@@ -508,6 +508,29 @@ export const strings = {
   forecastLoading: 'Calculating forecast...',
   forecastError: 'Unable to load consumption forecast',
   suggestedReorder: 'Suggested Reorder',
+
+  // Network
+  offlineBanner: 'You are offline',
+
+  // Retry hint shown under a failed action when the server responded
+  retryHint: 'Edit the details and press Save again, or tap Retry to resend as is.',
+
+  // Contextual notification permission prompt
+  notifPermissionTitle: 'Enable Operations Alerts',
+  notifPermissionMessage:
+    'Receive instant local alerts when field workers report faulty water assets or consumables drop below reorder levels.',
+  notifEnableAlerts: 'Enable Alerts',
+  notifNotNow: 'Not Now',
+  notifDeniedTitle: 'Notifications Disabled',
+  notifDeniedMessage:
+    'Notifications are currently turned off. You can enable them anytime in your device settings.',
+
+  // Pre-permission explanations for camera & gallery
+  cameraPrePermissionMessage:
+    'JalSetu needs camera access so you can capture site photos of water assets and maintenance work.',
+  galleryPrePermissionMessage:
+    'JalSetu needs photo library access so you can attach existing site photos to asset records and notes.',
+  continueLabel: 'Continue',
 };
 
 if (typeof module !== 'undefined' && module.exports) {

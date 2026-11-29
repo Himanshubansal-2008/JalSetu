@@ -104,6 +104,7 @@ export default function StockTransactionScreen({
   const {
     status: actionStatus,
     errorMessage: actionError,
+    hasHttpResponse,
     idempotencyKey,
     execute: executeAction,
     retry: retryAction,
@@ -507,6 +508,7 @@ export default function StockTransactionScreen({
           <ActionStatus
             status={actionStatus}
             errorMessage={actionError}
+            hasHttpResponse={hasHttpResponse}
             onRetry={retryAction}
           />
           <PrimaryButton

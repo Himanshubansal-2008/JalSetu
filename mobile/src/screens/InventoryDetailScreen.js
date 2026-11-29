@@ -234,7 +234,7 @@ export default function InventoryDetailScreen({ route, navigation }) {
     setForecastError('');
     try {
       const res = await apiClient.get(`/inventory/${itemId}/forecast`);
-      const data = res.data?.forecast || res.data;
+      const data = res.data.forecast;
       if (isMountedRef.current) {
         setForecast(data);
       }
@@ -906,7 +906,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: radius.xs,
-    backgroundColor: tones.primary.bg,
+    backgroundColor: tones.info.bg,
   },
   forecastRetryButtonText: {
     fontSize: 12,
@@ -916,7 +916,7 @@ const styles = StyleSheet.create({
   forecastInsufficientRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: tones.muted.bg,
+    backgroundColor: tones.neutral.bg,
     padding: spacing.sm,
     borderRadius: radius.sm,
   },

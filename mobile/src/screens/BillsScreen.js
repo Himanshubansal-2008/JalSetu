@@ -42,6 +42,7 @@ import {
   clearActiveScreen,
 } from '../services/notificationService';
 import { savePreference, loadPreference } from '../utils/storage';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 // Returns current local month in "YYYY-MM"
 function currentMonthString() {
@@ -198,15 +199,28 @@ export default function BillsScreen({ navigation: _navigation, route }) {
   );
 
   // Re-fetch on focus & suppress redundant notifications while viewing Bills
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(isOnline);
+  const isFocusedRef = useRef(false);
+
   useFocusEffect(
     useCallback(() => {
+      isFocusedRef.current = true;
       setActiveScreen('Bills', { status: statusFilter });
       fetchData();
       return () => {
+        isFocusedRef.current = false;
         clearActiveScreen();
       };
     }, [fetchData, statusFilter])
   );
+
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && isFocusedRef.current) {
+      fetchData();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, fetchData]);
 
   // Month navigation
   const handlePrevMonth = () => {

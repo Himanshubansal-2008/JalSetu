@@ -4,7 +4,7 @@
  * with optional photo attachment via Cloudinary.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -49,12 +49,14 @@ export default function AddNoteScreen({ route, navigation }) {
   const [localPreviewUri, setLocalPreviewUri] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const uploadedPhotoRef = useRef(null);
 
   // Submission states
   const [submitError, setSubmitError] = useState('');
   const {
     status: actionStatus,
     errorMessage: actionError,
+    hasHttpResponse,
     idempotencyKey,
     execute: executeAction,
     retry: retryAction,
@@ -75,46 +77,23 @@ export default function AddNoteScreen({ route, navigation }) {
     if (submitError) setSubmitError('');
   };
 
-  const performUpload = async (uri) => {
-    setUploading(true);
-    setUploadProgress(0);
-    try {
-      const secureUrl = await uploadToCloudinary(uri, (progress) => {
-        setUploadProgress(progress);
-      });
-      setPhotoUrl(secureUrl);
-      setUploading(false);
-    } catch (err) {
-      setUploading(false);
-      Alert.alert(
-        strings.uploadFailedTitle,
-        strings.uploadFailedMessage,
-        [
-          { text: strings.cancel, style: 'cancel' },
-          {
-            text: strings.retry,
-            onPress: () => performUpload(uri),
-          },
-        ]
-      );
-    }
-  };
-
   const handlePickPhoto = async () => {
-    if (uploading) return;
+    if (uploading || submitting) return;
     try {
       const photo = await pickAndCompressPhoto();
       if (!photo || !photo.uri) return;
 
+      uploadedPhotoRef.current = null;
+      setPhotoUrl('');
       setLocalPreviewUri(photo.uri);
-      await performUpload(photo.uri);
     } catch (err) {
       Alert.alert(strings.uploadFailedTitle, getErrorMessage(err));
     }
   };
 
   const handleRemovePhoto = () => {
-    if (uploading) return;
+    if (uploading || submitting) return;
+    uploadedPhotoRef.current = null;
     setLocalPreviewUri(null);
     setPhotoUrl('');
     setUploadProgress(0);
@@ -132,12 +111,40 @@ export default function AddNoteScreen({ route, navigation }) {
     setSubmitError('');
 
     const res = await executeAction(async () => {
+      let finalPhotoUrl = photoUrl;
+      if (localPreviewUri && !finalPhotoUrl) {
+        if (
+          uploadedPhotoRef.current &&
+          uploadedPhotoRef.current.localUri === localPreviewUri
+        ) {
+          finalPhotoUrl = uploadedPhotoRef.current.url;
+        } else {
+          setUploading(true);
+          setUploadProgress(0);
+          try {
+            finalPhotoUrl = await uploadToCloudinary(
+              localPreviewUri,
+              (progress) => {
+                setUploadProgress(progress);
+              }
+            );
+            uploadedPhotoRef.current = {
+              localUri: localPreviewUri,
+              url: finalPhotoUrl,
+            };
+            setPhotoUrl(finalPhotoUrl);
+          } finally {
+            setUploading(false);
+          }
+        }
+      }
+
       const response = await apiClient.post(
         `/assets/${assetId}/events`,
         {
           kind,
           note: trimmedNote,
-          photoUrl: photoUrl || null,
+          photoUrl: finalPhotoUrl || null,
         },
         {
           headers: {
@@ -308,6 +315,7 @@ export default function AddNoteScreen({ route, navigation }) {
           <ActionStatus
             status={actionStatus}
             errorMessage={actionError}
+            hasHttpResponse={hasHttpResponse}
             onRetry={retryAction}
           />
           <PrimaryButton

@@ -33,6 +33,7 @@ import {
 } from '../utils/assetUtil';
 import { strings } from '../strings';
 import { colors, spacing } from '../theme';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 const PAGE_LIMIT = 50;
 
@@ -143,11 +144,26 @@ export default function AssetListScreen({ navigation, route }) {
   );
 
   // Fetch when screen gains focus or when filters change (ONE effect, no mount double-fetch)
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(isOnline);
+  const isFocusedRef = useRef(false);
+
   useFocusEffect(
     useCallback(() => {
+      isFocusedRef.current = true;
       fetchAssets();
+      return () => {
+        isFocusedRef.current = false;
+      };
     }, [fetchAssets])
   );
+
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && isFocusedRef.current) {
+      fetchAssets();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, fetchAssets]);
 
   // Pull-to-refresh
   const handleRefresh = () => {

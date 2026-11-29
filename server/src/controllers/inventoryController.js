@@ -509,7 +509,6 @@ async function getInventoryForecast(req, res, next) {
 
     return res.status(200).json({
       forecast,
-      ...forecast,
     });
   } catch (err) {
     next(err);

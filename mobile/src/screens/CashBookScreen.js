@@ -4,7 +4,7 @@
  * opening balance card, running balance progression on each row, and closing balance totals.
  */
 
-import React, { useState, useRef, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import { typeLabel } from '../utils/assetUtil';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 import ErrorBanner from '../components/ErrorBanner';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 // Month helper: shifts YYYY-MM by delta months
 function shiftMonth(monthStr, delta) {
@@ -174,13 +175,28 @@ export default function CashBookScreen({ route, navigation }) {
   );
 
   // Fetch when period or mode changes, or on screen focus
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(isOnline);
+  const isFocusedRef = useRef(false);
+
   useFocusEffect(
     useCallback(() => {
+      isFocusedRef.current = true;
       if (isAdmin) {
         fetchCashbook();
       }
+      return () => {
+        isFocusedRef.current = false;
+      };
     }, [isAdmin, fetchCashbook])
   );
+
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && isFocusedRef.current && isAdmin) {
+      fetchCashbook();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, isAdmin, fetchCashbook]);
 
   const handleRefresh = useCallback(() => {
     fetchCashbook({ isRefresh: true });

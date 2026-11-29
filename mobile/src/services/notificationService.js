@@ -11,9 +11,10 @@
  */
 
 import * as Notifications from 'expo-notifications';
-import { Platform, AppState, Alert } from 'react-native';
+import { Platform, AppState, Alert, Linking } from 'react-native';
 import apiClient from '../api/apiClient';
 import { useAuthStore } from '../store/authStore';
+import { loadPreference, savePreference } from '../utils/storage';
 import { strings } from '../strings';
 
 // Configure foreground notification presentation
@@ -53,6 +54,24 @@ export function clearActiveScreen() {
 /**
  * Request notification permissions and configure Android notification channels.
  */
+/**
+ * Configures the Android notification channel without prompting for OS permissions.
+ */
+export async function ensureNotificationChannel() {
+  if (Platform.OS === 'android') {
+    try {
+      await Notifications.setNotificationChannelAsync('jalsetu_alerts', {
+        name: 'JalSetu Operations Alerts',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#0B6BCB',
+      });
+    } catch (err) {
+      console.warn('[NotificationService] Failed to create channel:', err?.message);
+    }
+  }
+}
+
 export async function requestNotificationPermissions() {
   try {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
@@ -67,19 +86,89 @@ export async function requestNotificationPermissions() {
       return false;
     }
 
-    // Configure notification channels for Android
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('jalsetu_alerts', {
-        name: 'JalSetu Operations Alerts',
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#0B6BCB',
-      });
-    }
-
+    await ensureNotificationChannel();
     return true;
   } catch (err) {
     console.warn('[NotificationService] Permission request failed:', err?.message);
+    return false;
+  }
+}
+
+/**
+ * Contextual permission flow:
+ * - Only called after login when the user reaches an operational screen.
+ * - Explains why notifications are useful before showing the OS permission dialog.
+ * - Respects user dismissal so it does not nag on every app launch.
+ */
+export async function requestNotificationPermissionsContextual() {
+  try {
+    const { status: existingStatus, canAskAgain } = await Notifications.getPermissionsAsync();
+    if (existingStatus === 'granted') {
+      await ensureNotificationChannel();
+      return true;
+    }
+
+    const alreadyDismissed = await loadPreference('notification_prompt_dismissed', false);
+    if (alreadyDismissed) {
+      return false;
+    }
+
+    return new Promise((resolve) => {
+      Alert.alert(
+        strings.notifPermissionTitle,
+        strings.notifPermissionMessage,
+        [
+          {
+            text: strings.notifNotNow,
+            style: 'cancel',
+            onPress: async () => {
+              await savePreference('notification_prompt_dismissed', true);
+              resolve(false);
+            },
+          },
+          {
+            text: strings.notifEnableAlerts,
+            onPress: async () => {
+              await savePreference('notification_prompt_dismissed', true);
+              if (canAskAgain === false) {
+                Alert.alert(
+                  strings.notifDeniedTitle,
+                  strings.notifDeniedMessage,
+                  [
+                    { text: strings.cancel, style: 'cancel' },
+                    {
+                      text: strings.openSettings,
+                      onPress: () => Linking.openSettings().catch(() => {}),
+                    },
+                  ]
+                );
+                resolve(false);
+                return;
+              }
+
+              const granted = await requestNotificationPermissions();
+              if (!granted) {
+                Alert.alert(
+                  strings.notifDeniedTitle,
+                  strings.notifDeniedMessage,
+                  [
+                    { text: strings.cancel, style: 'cancel' },
+                    {
+                      text: strings.openSettings,
+                      onPress: () => Linking.openSettings().catch(() => {}),
+                    },
+                  ]
+                );
+              }
+              resolve(granted);
+            },
+          },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) }
+      );
+    });
+  } catch (err) {
+    console.warn('[NotificationService] Contextual permission failed:', err?.message);
     return false;
   }
 }
@@ -225,10 +314,13 @@ export async function routeNotificationData(data, navigationRef) {
       'CashBook',
       'Ledger',
       'LedgerEntryDetail',
+      'FinanceEntryForm',
       'Consumers',
       'ConsumerDetail',
+      'ConsumerForm',
       'ManageWorkers',
       'StockIn',
+      'InventoryForm',
     ];
     const superAdminOnlyScreens = [
       'MainAdminRoot',
@@ -311,9 +403,33 @@ export async function routeNotificationData(data, navigationRef) {
       }
     }
 
-    // 5. Navigate to target screen:
+    // 5. Navigate to target screen (route via parent tab so lazy-mounted stacks work on cold start):
+    const tabForScreen = {
+      AssetDetail: strings.assets,
+      AssetForm: strings.assets,
+      AddNote: strings.assets,
+      AssetMap: strings.assets,
+      InventoryDetail: strings.inventory,
+      StockTransaction: strings.inventory,
+      InventoryForm: strings.inventory,
+      StockIn: strings.inventory,
+      StockOut: strings.inventory,
+      LedgerEntryDetail: strings.finance,
+      FinanceEntryForm: strings.finance,
+      CashBook: strings.finance,
+      ConsumerDetail: strings.consumers,
+      ConsumerForm: strings.consumers,
+    }[targetScreen];
+
     try {
-      navigationRef.navigate(targetScreen, targetParams);
+      if (tabForScreen) {
+        navigationRef.navigate(tabForScreen, {
+          screen: targetScreen,
+          params: targetParams,
+        });
+      } else {
+        navigationRef.navigate(targetScreen, targetParams);
+      }
     } catch (err) {
       console.warn('[NotificationService] Deep-link navigation fallback:', err?.message);
       try {
@@ -413,6 +529,79 @@ export function resetAlertPollingState() {
 }
 
 /**
+ * Polls /api/alerts once to detect newly reported faults or low-stock items.
+ */
+export async function pollAlerts() {
+  try {
+    const currentUser = useAuthStore.getState().user;
+    if (!currentUser) return;
+
+    const role = (currentUser.role || '').toUpperCase();
+    const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || currentUser.isSuperAdmin;
+    if (!isAdmin) return;
+
+    const res = await apiClient.get('/alerts');
+    const alerts = res.data?.alerts;
+    if (!alerts) return;
+
+    const faultyAssets = alerts.faultyAssets || [];
+    const lowStockItems = alerts.lowStockItems || [];
+
+    // Dynamic cache cleanup: remove items that have been resolved/repaired/restocked
+    // so that if they re-break or re-deplete in the future, a new alert will fire!
+    const currentFaultyIds = new Set(faultyAssets.map((a) => a.id));
+    for (const knownId of Array.from(knownFaultyAssetIds)) {
+      if (!currentFaultyIds.has(knownId)) {
+        knownFaultyAssetIds.delete(knownId);
+      }
+    }
+
+    const currentLowStockIds = new Set(lowStockItems.map((i) => i.id));
+    for (const knownId of Array.from(knownLowStockItemIds)) {
+      if (!currentLowStockIds.has(knownId)) {
+        knownLowStockItemIds.delete(knownId);
+      }
+    }
+
+    if (isFirstPoll) {
+      // Seed initial known sets without notifying for pre-existing state
+      faultyAssets.forEach((a) => knownFaultyAssetIds.add(a.id));
+      lowStockItems.forEach((i) => knownLowStockItemIds.add(i.id));
+      isFirstPoll = false;
+      return;
+    }
+
+    // Detect newly reported faulty assets
+    for (const asset of faultyAssets) {
+      if (!knownFaultyAssetIds.has(asset.id)) {
+        knownFaultyAssetIds.add(asset.id);
+        const latestEvent = asset.events?.[0];
+        notifyAssetFault({
+          assetId: asset.id,
+          assetName: asset.name,
+          reason: latestEvent?.note || asset.notes || 'Reported faulty by field worker',
+        });
+      }
+    }
+
+    // Detect newly depleted inventory items
+    for (const item of lowStockItems) {
+      if (!knownLowStockItemIds.has(item.id)) {
+        knownLowStockItemIds.add(item.id);
+        notifyLowStock({
+          itemId: item.id,
+          itemName: item.name,
+          remainingQty: item.quantity,
+          unit: item.unit,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Alert polling failed:', err?.message || err);
+  }
+}
+
+/**
  * Periodically polls /api/alerts to detect newly reported faults or low-stock items.
  * Intended for GP Admins and Super Admins to receive real-time notifications when
  * field workers report issues from other devices.
@@ -429,76 +618,6 @@ export function startAlertPolling(intervalMs = 30000) {
   activePollingUserId = user.id;
 
   if (pollingTimer) return;
-
-  const pollAlerts = async () => {
-    try {
-      const currentUser = useAuthStore.getState().user;
-      if (!currentUser) return;
-
-      const role = (currentUser.role || '').toUpperCase();
-      const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || currentUser.isSuperAdmin;
-      if (!isAdmin) return;
-
-      const res = await apiClient.get('/alerts');
-      const alerts = res.data?.alerts;
-      if (!alerts) return;
-
-      const faultyAssets = alerts.faultyAssets || [];
-      const lowStockItems = alerts.lowStockItems || [];
-
-      // Dynamic cache cleanup: remove items that have been resolved/repaired/restocked
-      // so that if they re-break or re-deplete in the future, a new alert will fire!
-      const currentFaultyIds = new Set(faultyAssets.map((a) => a.id));
-      for (const knownId of Array.from(knownFaultyAssetIds)) {
-        if (!currentFaultyIds.has(knownId)) {
-          knownFaultyAssetIds.delete(knownId);
-        }
-      }
-
-      const currentLowStockIds = new Set(lowStockItems.map((i) => i.id));
-      for (const knownId of Array.from(knownLowStockItemIds)) {
-        if (!currentLowStockIds.has(knownId)) {
-          knownLowStockItemIds.delete(knownId);
-        }
-      }
-
-      if (isFirstPoll) {
-        // Seed initial known sets without notifying for pre-existing state
-        faultyAssets.forEach((a) => knownFaultyAssetIds.add(a.id));
-        lowStockItems.forEach((i) => knownLowStockItemIds.add(i.id));
-        isFirstPoll = false;
-        return;
-      }
-
-      // Detect newly reported faulty assets
-      for (const asset of faultyAssets) {
-        if (!knownFaultyAssetIds.has(asset.id)) {
-          knownFaultyAssetIds.add(asset.id);
-          const latestEvent = asset.events?.[0];
-          notifyAssetFault({
-            assetId: asset.id,
-            assetName: asset.name,
-            reason: latestEvent?.note || asset.notes || 'Reported faulty by field worker',
-          });
-        }
-      }
-
-      // Detect newly depleted inventory items
-      for (const item of lowStockItems) {
-        if (!knownLowStockItemIds.has(item.id)) {
-          knownLowStockItemIds.add(item.id);
-          notifyLowStock({
-            itemId: item.id,
-            itemName: item.name,
-            remainingQty: item.quantity,
-            unit: item.unit,
-          });
-        }
-      }
-    } catch (_err) {
-      // Quiet fail on network interruption
-    }
-  };
 
   // Immediate initial poll
   pollAlerts();

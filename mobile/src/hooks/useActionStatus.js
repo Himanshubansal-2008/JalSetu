@@ -16,6 +16,7 @@ export function generateIdempotencyKey() {
 export function useActionStatus(options = {}) {
   const [status, setStatus] = useState('idle');
   const [errorMessage, setErrorMessage] = useState('');
+  const [hasHttpResponse, setHasHttpResponse] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(generateIdempotencyKey);
   const lastActionRef = useRef(null);
   const timerRef = useRef(null);
@@ -34,6 +35,7 @@ export function useActionStatus(options = {}) {
     }
     setStatus('idle');
     setErrorMessage('');
+    setHasHttpResponse(false);
     setIdempotencyKey(generateIdempotencyKey());
     lastActionRef.current = null;
   }, []);
@@ -46,6 +48,7 @@ export function useActionStatus(options = {}) {
       lastActionRef.current = { fn, data };
       setStatus('saving');
       setErrorMessage('');
+      setHasHttpResponse(false);
 
       try {
         const result = await fn(data);
@@ -61,7 +64,14 @@ export function useActionStatus(options = {}) {
       } catch (err) {
         const msg = getErrorMessage(err);
         setErrorMessage(msg);
+        setHasHttpResponse(err.response !== undefined);
         setStatus('failed');
+        // Rotate the idempotency key when the server DID respond (HTTP error).
+        // Keep the same key only for network/timeout errors (err.response is undefined)
+        // because in that case the first request may have reached the server.
+        if (err.response !== undefined) {
+          setIdempotencyKey(generateIdempotencyKey());
+        }
         if (options.onError) {
           options.onError(err, msg);
         }
@@ -82,6 +92,7 @@ export function useActionStatus(options = {}) {
   return {
     status,
     errorMessage,
+    hasHttpResponse,
     idempotencyKey,
     refreshIdempotencyKey: reset,
     execute,

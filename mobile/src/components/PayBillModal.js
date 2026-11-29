@@ -72,6 +72,7 @@ export default function PayBillModal({
   const {
     status: actionStatus,
     errorMessage: actionError,
+    hasHttpResponse,
     idempotencyKey,
     execute: executeAction,
     retry: retryAction,
@@ -482,6 +483,7 @@ export default function PayBillModal({
                   <ActionStatus
                     status={actionStatus}
                     errorMessage={actionError}
+                    hasHttpResponse={hasHttpResponse}
                     onRetry={retryAction}
                   />
 

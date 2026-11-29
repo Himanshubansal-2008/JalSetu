@@ -22,6 +22,7 @@ import EmptyState from '../components/EmptyState';
 import SearchBar from '../components/SearchBar';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 export default function InventoryListScreen({ navigation, route }) {
   const user = useAuthStore((state) => state.user);
@@ -143,11 +144,26 @@ export default function InventoryListScreen({ navigation, route }) {
   );
 
   // Automatically refresh when screen gains focus or filters change
+  const { isOnline } = useNetworkStatus();
+  const wasOnlineRef = useRef(isOnline);
+  const isFocusedRef = useRef(false);
+
   useFocusEffect(
     useCallback(() => {
+      isFocusedRef.current = true;
       fetchInventory();
+      return () => {
+        isFocusedRef.current = false;
+      };
     }, [fetchInventory])
   );
+
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current && isFocusedRef.current) {
+      fetchInventory();
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, fetchInventory]);
 
   // Pull-to-refresh handler
   const handleRefresh = () => {
