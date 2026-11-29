@@ -12,8 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import FormField from '../components/FormField';
 import PrimaryButton from '../components/PrimaryButton';
-import { useAuthStore } from '../store/authStore';
 import { getErrorMessage } from '../api/apiClient';
+import { useAuthStore } from '../store/authStore';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 
@@ -52,7 +52,7 @@ export default function SignupScreen({ navigation }) {
     if (!name || name.trim().length < 2) {
       newErrors.name = strings.nameRequired;
     }
-    if (!/^\d{10}$/.test(phone)) {
+    if (!/^[6-9]\d{9}$/.test(phone)) {
       newErrors.phone = strings.phoneRequired;
     }
     if (!password || password.length < 6) {

@@ -152,6 +152,7 @@ export const strings = {
   viewBills: 'View Bills',
   monthlyBills: 'Monthly Bills',
   saving: 'Saving...',
+  saved: 'Saved',
   deactivating: 'Deactivating...',
   consumerCreatedSuccess: 'Consumer created successfully',
   consumerUpdatedSuccess: 'Consumer updated successfully',
@@ -495,6 +496,18 @@ export const strings = {
   cannotDeleteTitle: 'Cannot Delete Item',
   cannotDeleteHistoryExplanation:
     'Items with stock transaction history cannot be deleted to preserve audit records.',
+
+  // Inventory Consumption Forecast
+  consumptionForecast: 'Consumption Forecast (90-Day Moving Avg)',
+  avgMonthlyUsage: 'Avg. Monthly Use',
+  daysOfStockLeft: 'Days of Stock Left',
+  projectedStockOut: 'Projected Run-Out Date',
+  insufficientUsageHistory: 'Not enough usage history yet',
+  insufficientUsageSubtext: 'Forecast becomes available once stock-out transactions are recorded.',
+  forecastWarningLow: 'Warning: Stock projected to run out in less than 14 days or is under reorder level.',
+  forecastLoading: 'Calculating forecast...',
+  forecastError: 'Unable to load consumption forecast',
+  suggestedReorder: 'Suggested Reorder',
 };
 
 if (typeof module !== 'undefined' && module.exports) {

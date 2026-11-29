@@ -9,7 +9,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   TouchableOpacity,
   RefreshControl,
   StyleSheet,
@@ -94,42 +94,101 @@ export default function MainAdminOverviewScreen({ navigation }) {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
   );
 
-  return (
-    <View style={[styles.safeArea, { paddingTop: topInset }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+  const renderItem = ({ item: g }) => (
+    <TouchableOpacity
+      key={g.id}
+      style={styles.gpAlertCard}
+      onPress={() => handleInspectGp(g)}
+      activeOpacity={0.75}
+    >
+      <View style={styles.gpAlertHeader}>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          <Text style={styles.gpAlertName}>{g.name}</Text>
+          <Text style={styles.gpAlertLocation}>
+            {g.village}, {g.district} ({g.state})
+          </Text>
+        </View>
+        <StatusBadge
+          label={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'ALERT' : 'APPROVED') : 'PENDING'}
+          tone={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'warning' : 'success') : 'danger'}
+        />
+      </View>
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.superAdminPill}>
-            <Ionicons name="shield" size={12} color="#92400E" style={{ marginRight: 4 }} />
-            <Text style={styles.superAdminPillText}>STATE OVERSIGHT • JJM</Text>
+      {/* Status & alert tags */}
+      <View style={styles.alertPillsRow}>
+        {!g.isApproved ? (
+          <View style={[styles.badgeTag, { backgroundColor: '#FEF3C7' }]}>
+            <Ionicons name="time" size={12} color="#B45309" style={{ marginRight: 4 }} />
+            <Text style={[styles.badgeTagText, { color: '#B45309' }]}>Registration Pending</Text>
           </View>
-          <Text style={styles.headerTitle}>Platform Dashboard</Text>
-          <Text style={styles.headerSubtitle}>
-            Welcome, {user?.name || 'Main Administrator'}
+        ) : null}
+
+        {g.stats.faultyAssets > 0 ? (
+          <View style={[styles.badgeTag, { backgroundColor: tones.danger.bg }]}>
+            <Ionicons name="warning" size={12} color={tones.danger.fg} style={{ marginRight: 4 }} />
+            <Text style={[styles.badgeTagText, { color: tones.danger.fg }]}>
+              {g.stats.faultyAssets} Faulty Asset{g.stats.faultyAssets > 1 ? 's' : ''}
+            </Text>
+          </View>
+        ) : null}
+
+        {g.stats.lowStockItems > 0 ? (
+          <View style={[styles.badgeTag, { backgroundColor: tones.warning.bg }]}>
+            <Ionicons name="alert-circle" size={12} color={tones.warning.fg} style={{ marginRight: 4 }} />
+            <Text style={[styles.badgeTagText, { color: tones.warning.fg }]}>
+              {g.stats.lowStockItems} Low Stock
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Operational Quick Metrics */}
+        <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
+          <Ionicons name="water" size={12} color={colors.text} style={{ marginRight: 4 }} />
+          <Text style={[styles.badgeTagText, { color: colors.text }]}>
+            {g.stats.totalAssets || 0} Assets
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.profileBtn}
-          onPress={() => navigation.navigate('ProfileTab')}
-          accessibilityLabel="Main Admin Profile"
-        >
-          <Ionicons name="person-circle" size={36} color={colors.primary} />
-        </TouchableOpacity>
+        <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
+          <Ionicons name="people" size={12} color={colors.text} style={{ marginRight: 4 }} />
+          <Text style={[styles.badgeTagText, { color: colors.text }]}>
+            {g.stats.totalConsumers || 0} Homes
+          </Text>
+        </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => fetchOverview({ isRefresh: true })}
-            colors={[colors.primary]}
-          />
-        }
-      >
+      {g.admin ? (
+        <Text style={styles.gpAdminContact}>
+          Admin: {g.admin.name} • {g.admin.phone}
+        </Text>
+      ) : null}
+
+      {/* Tap to inspect prompt */}
+      <View style={styles.inspectHintRow}>
+        <Text style={styles.inspectHintText}>Tap to view full panchayat data & operations</Text>
+        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+      </View>
+    </TouchableOpacity>
+  );
+
+  const renderEmpty = () => (
+    <View style={styles.allClearCard}>
+      <Ionicons name="checkmark-circle" size={28} color={tones.success.fg} />
+      <Text style={styles.allClearTitle}>All Systems Operational</Text>
+      <Text style={styles.allClearSubtitle}>
+        {activeGpView === 'ATTENTION'
+          ? 'No critical asset breakdowns or pending approvals at this time.'
+          : 'No Gram Panchayats found.'}
+      </Text>
+    </View>
+  );
+
+  const renderFooter = () => (
+    <View style={{ height: spacing.xl }} />
+  );
+
+  const renderHeader = () => (
+    <>
         {/* Error Notice */}
         <ErrorBanner
           error={error}
@@ -268,97 +327,50 @@ export default function MainAdminOverviewScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {displayedGps.length === 0 ? (
-          <View style={styles.allClearCard}>
-            <Ionicons name="checkmark-circle" size={28} color={tones.success.fg} />
-            <Text style={styles.allClearTitle}>All Systems Operational</Text>
-            <Text style={styles.allClearSubtitle}>
-              {activeGpView === 'ATTENTION'
-                ? 'No critical asset breakdowns or pending approvals at this time.'
-                : 'No Gram Panchayats found.'}
-            </Text>
+    </>
+  );
+  return (
+    <View style={[styles.safeArea, { paddingTop: topInset }]}>
+      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <View style={styles.superAdminPill}>
+            <Ionicons name="shield" size={12} color="#92400E" style={{ marginRight: 4 }} />
+            <Text style={styles.superAdminPillText}>STATE OVERSIGHT • JJM</Text>
           </View>
-        ) : (
-          displayedGps.map((g) => (
-            <TouchableOpacity
-              key={g.id}
-              style={styles.gpAlertCard}
-              onPress={() => handleInspectGp(g)}
-              activeOpacity={0.75}
-            >
-              <View style={styles.gpAlertHeader}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.gpAlertName}>{g.name}</Text>
-                  <Text style={styles.gpAlertLocation}>
-                    {g.village}, {g.district} ({g.state})
-                  </Text>
-                </View>
-                <StatusBadge
-                  label={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'ALERT' : 'APPROVED') : 'PENDING'}
-                  tone={g.isApproved ? (g.stats.faultyAssets > 0 || g.stats.lowStockItems > 0 ? 'warning' : 'success') : 'danger'}
-                />
-              </View>
+          <Text style={styles.headerTitle}>Platform Dashboard</Text>
+          <Text style={styles.headerSubtitle}>
+            Welcome, {user?.name || 'Main Administrator'}
+          </Text>
+        </View>
 
-              {/* Status & alert tags */}
-              <View style={styles.alertPillsRow}>
-                {!g.isApproved ? (
-                  <View style={[styles.badgeTag, { backgroundColor: '#FEF3C7' }]}>
-                    <Ionicons name="time" size={12} color="#B45309" style={{ marginRight: 4 }} />
-                    <Text style={[styles.badgeTagText, { color: '#B45309' }]}>Registration Pending</Text>
-                  </View>
-                ) : null}
+        <TouchableOpacity
+          style={styles.profileBtn}
+          onPress={() => navigation.navigate('ProfileTab')}
+          accessibilityLabel="Main Admin Profile"
+        >
+          <Ionicons name="person-circle" size={36} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
 
-                {g.stats.faultyAssets > 0 ? (
-                  <View style={[styles.badgeTag, { backgroundColor: tones.danger.bg }]}>
-                    <Ionicons name="warning" size={12} color={tones.danger.fg} style={{ marginRight: 4 }} />
-                    <Text style={[styles.badgeTagText, { color: tones.danger.fg }]}>
-                      {g.stats.faultyAssets} Faulty Asset{g.stats.faultyAssets > 1 ? 's' : ''}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {g.stats.lowStockItems > 0 ? (
-                  <View style={[styles.badgeTag, { backgroundColor: tones.warning.bg }]}>
-                    <Ionicons name="alert-circle" size={12} color={tones.warning.fg} style={{ marginRight: 4 }} />
-                    <Text style={[styles.badgeTagText, { color: tones.warning.fg }]}>
-                      {g.stats.lowStockItems} Low Stock
-                    </Text>
-                  </View>
-                ) : null}
-
-                {/* Operational Quick Metrics */}
-                <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
-                  <Ionicons name="water" size={12} color={colors.text} style={{ marginRight: 4 }} />
-                  <Text style={[styles.badgeTagText, { color: colors.text }]}>
-                    {g.stats.totalAssets || 0} Assets
-                  </Text>
-                </View>
-
-                <View style={[styles.badgeTag, { backgroundColor: '#F1F5F9' }]}>
-                  <Ionicons name="people" size={12} color={colors.text} style={{ marginRight: 4 }} />
-                  <Text style={[styles.badgeTagText, { color: colors.text }]}>
-                    {g.stats.totalConsumers || 0} Homes
-                  </Text>
-                </View>
-              </View>
-
-              {g.admin ? (
-                <Text style={styles.gpAdminContact}>
-                  Admin: {g.admin.name} • {g.admin.phone}
-                </Text>
-              ) : null}
-
-              {/* Tap to inspect prompt */}
-              <View style={styles.inspectHintRow}>
-                <Text style={styles.inspectHintText}>Tap to view full panchayat data & operations</Text>
-                <Ionicons name="chevron-forward" size={14} color={colors.primary} />
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-
-        <View style={{ height: spacing.xl }} />
-      </ScrollView>
+      <FlatList
+        data={displayedGps}
+        keyExtractor={(g) => String(g.id)}
+        renderItem={renderItem}
+        ListHeaderComponent={renderHeader}
+        ListEmptyComponent={renderEmpty}
+        ListFooterComponent={renderFooter}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchOverview({ isRefresh: true })}
+            colors={[colors.primary]}
+          />
+        }
+      />
 
       {/* GP Deep-Dive Inspection Modal */}
       <GpInspectionModal

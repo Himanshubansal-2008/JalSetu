@@ -26,6 +26,8 @@ import PrimaryButton from '../components/PrimaryButton';
 import { pickAndCompressPhoto, uploadToCloudinary } from '../utils/photoHelper';
 import { strings } from '../strings';
 import { colors, spacing, radius } from '../theme';
+import { useActionStatus } from '../hooks/useActionStatus';
+import ActionStatus from '../components/ActionStatus';
 
 const EVENT_KIND_OPTIONS = [
   { value: 'Note', label: strings.eventNote },
@@ -49,8 +51,15 @@ export default function AddNoteScreen({ route, navigation }) {
   const [uploadProgress, setUploadProgress] = useState(0);
 
   // Submission states
-  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const {
+    status: actionStatus,
+    errorMessage: actionError,
+    idempotencyKey,
+    execute: executeAction,
+    retry: retryAction,
+    isSaving: submitting,
+  } = useActionStatus();
 
   useEffect(() => {
     navigation.setOptions({
@@ -120,27 +129,36 @@ export default function AddNoteScreen({ route, navigation }) {
       return;
     }
 
-    setSubmitting(true);
     setSubmitError('');
 
-    try {
-      await apiClient.post(`/assets/${assetId}/events`, {
-        kind,
-        note: trimmedNote,
-        photoUrl: photoUrl || null,
-      });
+    const res = await executeAction(async () => {
+      const response = await apiClient.post(
+        `/assets/${assetId}/events`,
+        {
+          kind,
+          note: trimmedNote,
+          photoUrl: photoUrl || null,
+        },
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        }
+      );
+      return response.data;
+    });
 
-      navigation.goBack();
-    } catch (err) {
-      if (err?.response?.status === 401) {
+    if (res.success) {
+      setTimeout(() => {
+        navigation.goBack();
+      }, 300);
+    } else {
+      if (res.error?.response?.status === 401) {
         useAuthStore.getState().logout();
         return;
       }
-      const msg = getErrorMessage(err);
-      setSubmitError(msg);
-      Alert.alert(strings.addNoteTitle, msg);
-    } finally {
-      setSubmitting(false);
+      setSubmitError(res.message);
+      Alert.alert(strings.addNoteTitle, res.message);
     }
   };
 
@@ -285,8 +303,13 @@ export default function AddNoteScreen({ route, navigation }) {
           <Text style={styles.errorBannerText}>{submitError}</Text>
         ) : null}
 
-        {/* Save Button */}
+        {/* Save Button & Status */}
         <View style={styles.buttonContainer}>
+          <ActionStatus
+            status={actionStatus}
+            errorMessage={actionError}
+            onRetry={retryAction}
+          />
           <PrimaryButton
             title={strings.saveNote}
             onPress={handleSubmit}

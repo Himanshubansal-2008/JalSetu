@@ -2,7 +2,7 @@
 
 > **Handheld Operation & Maintenance (O&M) Platform for Gram Panchayats managing Drinking Water Supply Schemes.**
 
-JalSetu empowers rural local bodies (Gram Panchayats) under the Jal Jeevan Mission (JJM) framework to oversee water assets on interactive maps, track consumable stocks with automated replenishment alerts, conduct audit-compliant double-entry financial accounting, manage consumer dues, and register field workers with granular role permissions.
+JalSetu empowers rural local bodies (Gram Panchayats) under the Jal Jeevan Mission (JJM) framework to oversee water assets on interactive maps, track consumable stocks with automated replenishment alerts, conduct audit-compliant cash book financial accounting, manage consumer dues, and register field workers with granular role permissions.
 
 ---
 
@@ -10,7 +10,7 @@ JalSetu empowers rural local bodies (Gram Panchayats) under the Jal Jeevan Missi
 
 > **Development of a handheld/mobile based Operation & Maintenance tool for asset & consumables inventories and finance management in the context of a drinking water supply scheme.**
 
-Rural drinking water schemes often face challenges with untracked infrastructure breakdowns, stockouts of essential chemicals (such as chlorine), non-traceable cash collections, and lack of field accountability. JalSetu bridges this gap by providing an offline-capable, role-aware mobile application backed by a hardened Express/Prisma PostgreSQL cloud service.
+Rural drinking water schemes often face challenges with untracked infrastructure breakdowns, stockouts of essential chemicals (such as chlorine), non-traceable cash collections, and lack of field accountability. JalSetu bridges this gap by providing a role-aware mobile application with draft recovery for unsaved forms, backed by a hardened Express/Prisma PostgreSQL cloud service.
 
 ---
 
@@ -19,8 +19,8 @@ Rural drinking water schemes often face challenges with untracked infrastructure
 JalSetu gives a Gram Panchayat one unified app to:
 
 1. **Map & Manage Water Assets**: Record pumps, valves, storage tanks, pipelines, borewells, and treatment plants on an interactive GIS map with GPS tagging, specifications, and full maintenance history.
-2. **Monitor Consumables & Stock**: Track chlorine, chemical reagents, spare valves, and pipe fittings with low-stock alerts and automatic 3-month consumption forecasting.
-3. **Audit-Compliant Accounting**: Record receipts and expenditures in an auto-generated, double-entry Cash Book with signed balances and non-destructive voiding.
+2. **Monitor Consumables & Stock**: Track chlorine, chemical reagents, spare valves, and pipe fittings with low-stock alerts and rolling 90-day moving average consumption forecasting.
+3. **Audit-Compliant Accounting**: Record receipts and expenditures in an auto-generated, audit-compliant cash book with signed balances and non-destructive voiding.
 4. **Consumer Billing & Payments**: Maintain a household consumer directory, batch-generate monthly water bills, generate printable PDF receipts, and track collection dues.
 
 ---
@@ -31,7 +31,7 @@ JalSetu gives a Gram Panchayat one unified app to:
 - **Auditable & Non-Destructive Ledger**: Ledger entries are never hard-deleted; instead, they are flagged with `voided: true`, `voidedAt`, `voidedById`, and a validated `voidReason`. The Cash Book dynamically excludes voided entries from running balances while displaying strikethroughs and audit notes.
 - **Persistent Opening Balance Audit**: Every adjustment to `openingBalancePaise` is recorded in an `OpeningBalanceAudit` table inside an atomic `prisma.$transaction`, preserving a permanent historical trace of who changed the balance and why.
 - **Redundant Alert Suppression & Remote Polling**: The mobile app tracks `activeScreen` using `useFocusEffect` to suppress in-app alert popups when the operator is already viewing the target screen. A background polling worker (`/api/alerts`) ensures that when a field worker reports a faulty asset on site, the GP Admin's device receives a notification banner and alert sound.
-- **Offline Draft Persistence**: Form inputs on critical multi-step screens (such as asset creation and inventory adjustments) are automatically serialized to `AsyncStorage` via JSON serialization, allowing operators to recover unsaved input if the app is interrupted.
+- **Draft Recovery for Unsaved Forms**: Form inputs on critical multi-step screens (such as asset creation and inventory adjustments) are automatically serialized to `AsyncStorage` via JSON serialization, allowing operators to recover unsaved draft forms if the app is interrupted.
 - **Strict Multi-Tenant Scoping**: All database operations are strictly scoped by `gpId` extracted from the authenticated user's JWT. A user from one Gram Panchayat can never query, modify, or leak data from another Gram Panchayat.
 
 ---
@@ -52,7 +52,7 @@ JalSetu gives a Gram Panchayat one unified app to:
 |---|---|---|
 | **Mobile App** | React Native (Expo SDK 58) | Cross-platform mobile client for iOS and Android |
 | **Navigation** | React Navigation v7 | Type-safe Native Stack and Bottom Tabs navigation |
-| **State & Storage** | Zustand & AsyncStorage | Global authentication state and JSON-serialized offline persistence |
+| **State & Storage** | Zustand & AsyncStorage | Global authentication state and local draft recovery for unsaved forms |
 | **Maps & Location** | `react-native-maps`, `expo-location` | Asset GIS mapping and on-site GPS coordinate acquisition |
 | **Media & Photos** | `expo-image-picker` | Asset verification photos compressed and stored as base64 |
 | **PDF Generation** | `expo-print`, `expo-sharing` | Printable water tax bill receipts shared via WhatsApp/Bluetooth |
@@ -79,7 +79,6 @@ JalSetu/
 │   │   ├── utils/                 # Currency integer math, storage drafts, PDF templates
 │   │   ├── strings.js             # Localized string dictionary
 │   │   └── theme.js               # Design tokens (colors, typography, spacing, radius)
-│   ├── tests/                     # Unit and smoke test suites
 │   └── app.json                   # Expo configuration with notification plugins & permissions
 │
 └── server/                        # Express / Prisma Backend API
@@ -93,7 +92,6 @@ JalSetu/
     │   ├── routes/                # Express REST route definitions
     │   ├── utils/                 # Password hashing, validation schemas, demo seeds
     │   └── index.js               # Express application entrypoint
-    ├── tests/                     # Backend unit and validation smoke tests
     └── eslint.config.js           # Flat ESLint configuration
 ```
 
@@ -169,7 +167,7 @@ All protected endpoints require an `Authorization: Bearer <JWT>` header.
 | `POST` | `/api/inventory` | Admin | Create a new consumable inventory item |
 | `GET` | `/api/inventory/:id` | All GP Users | Get item details and transaction history |
 | `POST` | `/api/inventory/transactions` | Mixed | Record Stock IN (Admin only) or Stock OUT (All users) |
-| `GET` | `/api/inventory/forecast` | Admin | Consumption velocity and 3-month replenishment demand |
+| `GET` | `/api/inventory/:id/forecast` | Admin, Worker | Rolling 90-day moving average stock-out forecast and depletion estimate |
 
 ### Finance, Ledger & Cash Book
 | Method | Endpoint | Access | Description |
@@ -216,7 +214,15 @@ All protected endpoints require an `Authorization: Bearer <JWT>` header.
 
 ---
 
-## 9. Standalone Android APK Build (EAS)
+## 9. Relational Database Schema (ER Model)
+
+Below is the entity-relationship architecture supporting JalSetu's multi-tenant Gram Panchayat operations:
+
+![JalSetu Relational Database Schema](jalsetu-er-diagram.svg)
+
+---
+
+## 10. Standalone Android APK Build (EAS)
 
 To produce a production standalone Android APK using EAS Build:
 
@@ -233,3 +239,12 @@ eas secret:create --scope project --name EXPO_PUBLIC_GOOGLE_MAPS_API_KEY --value
 cd mobile
 eas build -p android --profile preview
 ```
+
+---
+
+## 11. Security & Credentials Rotation Checklist
+
+1. **Environment Secrets**: Never commit `.env` files to git. Use sanitized `.env.example` templates for configuration.
+2. **Database Credentials**: Periodically rotate database connection strings and passwords on hosting platforms (e.g. Neon, Supabase, Render).
+3. **Session Secret**: Ensure `JWT_SECRET` is at least 32 characters long with high entropy.
+4. **Submission Packaging**: Verify that all archives (`.zip`, `.tar.gz`) exclude `.env`, `.DS_Store`, `node_modules/`, and build artifacts (`dist/`, `.expo/`).

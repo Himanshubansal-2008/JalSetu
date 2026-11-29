@@ -28,11 +28,13 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import apiClient, { getErrorMessage } from '../api/apiClient';
+import apiClient from '../api/apiClient';
 import { formatPaiseToRupees } from '../utils/currency';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 import { generateAndShareBillPdf } from '../utils/billPdf';
+import { useActionStatus } from '../hooks/useActionStatus';
+import ActionStatus from './ActionStatus';
 
 // Helper to format "YYYY-MM" to "Month Year" (e.g. "November 2026")
 function formatMonthName(monthStr) {
@@ -63,22 +65,31 @@ export default function PayBillModal({
 }) {
   const [mode, setMode] = useState('Cash');
   const [reference, setReference] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successData, setSuccessData] = useState(null);
   const [sharingPdf, setSharingPdf] = useState(false);
+
+  const {
+    status: actionStatus,
+    errorMessage: actionError,
+    idempotencyKey,
+    execute: executeAction,
+    retry: retryAction,
+    reset: resetActionStatus,
+    isSaving: submitting,
+  } = useActionStatus();
 
   // Reset form states when modal opens or bill changes
   useEffect(() => {
     if (visible && bill) {
       setMode('Cash');
       setReference('');
-      setSubmitting(false);
+      resetActionStatus();
       setError('');
       setSuccessData(null);
       setSharingPdf(false);
     }
-  }, [visible, bill?.id]);
+  }, [visible, bill?.id, resetActionStatus]);
 
   if (!visible || !bill) {
     return null;
@@ -103,26 +114,33 @@ export default function PayBillModal({
     }
   };
 
-  // Submit payment to backend with strict double-tap protection
+  // Submit payment to backend with strict double-tap protection & idempotency
   const handleConfirmPayment = async () => {
     if (submitting) return;
 
-    setSubmitting(true);
     setError('');
 
-    try {
-      const cleanRef = reference.trim() || null;
-      const res = await apiClient.post(`/bills/${bill.id}/pay`, {
-        mode,
-        reference: cleanRef,
-      });
+    const cleanRef = reference.trim() || null;
+    const res = await executeAction(async () => {
+      const response = await apiClient.post(
+        `/bills/${bill.id}/pay`,
+        {
+          mode,
+          reference: cleanRef,
+        },
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        }
+      );
+      return response.data;
+    });
 
-      // Payment successful, transition to receipt confirmation state
-      setSuccessData(res.data || {});
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSubmitting(false);
+    if (res.success && res.data) {
+      setSuccessData(res.data);
+    } else if (res.message) {
+      setError(res.message);
     }
   };
 
@@ -459,6 +477,13 @@ export default function PayBillModal({
                       returnKeyType="done"
                     />
                   </View>
+
+                  {/* Action Status Indicator */}
+                  <ActionStatus
+                    status={actionStatus}
+                    errorMessage={actionError}
+                    onRetry={retryAction}
+                  />
 
                   {/* Actions: Cancel & Confirm Payment */}
                   <View style={styles.formActionsRow}>

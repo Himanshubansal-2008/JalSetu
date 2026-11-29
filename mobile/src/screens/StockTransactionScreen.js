@@ -29,7 +29,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import apiClient, { getErrorMessage } from '../api/apiClient';
+import apiClient from '../api/apiClient';
 import { useAuthStore } from '../store/authStore';
 import FormField from '../components/FormField';
 import PrimaryButton from '../components/PrimaryButton';
@@ -38,6 +38,8 @@ import { typeLabel } from '../utils/assetUtil';
 import { strings } from '../strings';
 import { colors, tones, spacing, radius } from '../theme';
 import { notifyLowStock, setActiveScreen, clearActiveScreen } from '../services/notificationService';
+import { useActionStatus } from '../hooks/useActionStatus';
+import ActionStatus from '../components/ActionStatus';
 
 export default function StockTransactionScreen({
   route,
@@ -97,9 +99,16 @@ export default function StockTransactionScreen({
   const [assetSearchQuery, setAssetSearchQuery] = useState('');
   const [assetModalVisible, setAssetModalVisible] = useState(false);
 
-  // Submission & error states
-  const [submitting, setSubmitting] = useState(false);
+  // Submission & action status states
   const [submitError, setSubmitError] = useState('');
+  const {
+    status: actionStatus,
+    errorMessage: actionError,
+    idempotencyKey,
+    execute: executeAction,
+    retry: retryAction,
+    isSaving: submitting,
+  } = useActionStatus();
 
   // Configure screen header title
   useLayoutEffect(() => {
@@ -229,7 +238,7 @@ export default function StockTransactionScreen({
     });
   }, [assets, assetSearchQuery]);
 
-  // Submit transaction
+  // Submit transaction with idempotency and status indicator
   const handleSubmit = async () => {
     if (submitting) return;
 
@@ -245,24 +254,31 @@ export default function StockTransactionScreen({
       return;
     }
 
-    setSubmitting(true);
     setSubmitError('');
 
-    try {
-      if (isStockIn) {
-        // Stock IN: POST /api/inventory/:id/in
-        await apiClient.post(`/inventory/${itemId}/in`, {
-          quantity: effectiveQuantity,
-          note: note.trim() || undefined,
-        });
-      } else {
-        // Stock OUT: POST /api/inventory/:id/out
-        await apiClient.post(`/inventory/${itemId}/out`, {
-          quantity: effectiveQuantity,
-          note: note.trim() || undefined,
-          assetId: selectedAssetId || null,
-        });
+    const res = await executeAction(async () => {
+      const endpoint = isStockIn
+        ? `/inventory/${itemId}/in`
+        : `/inventory/${itemId}/out`;
 
+      const payload = isStockIn
+        ? {
+            quantity: effectiveQuantity,
+            note: note.trim() || undefined,
+          }
+        : {
+            quantity: effectiveQuantity,
+            note: note.trim() || undefined,
+            assetId: selectedAssetId || null,
+          };
+
+      const response = await apiClient.post(endpoint, payload, {
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
+      });
+
+      if (!isStockIn) {
         const remaining = availableQuantity - effectiveQuantity;
         if (remaining <= 5) {
           notifyLowStock({
@@ -274,29 +290,20 @@ export default function StockTransactionScreen({
         }
       }
 
+      return response.data;
+    });
+
+    if (res.success) {
       // Success: return to previous screen so useFocusEffect refetches data
-      navigation.goBack();
-    } catch (err) {
-      if (err?.response?.status === 401) {
+      setTimeout(() => {
+        navigation.goBack();
+      }, 300);
+    } else {
+      if (res.error?.response?.status === 401) {
         useAuthStore.getState().logout();
         return;
       }
-
-      // Extract exact backend error message
-      const errorMsg =
-        err?.response?.data?.error ||
-        err?.response?.data?.message ||
-        getErrorMessage(err);
-
-      // Display prominently in inline error banner AND native Alert
-      setSubmitError(errorMsg);
-
-      Alert.alert(strings.transactionFailedTitle, errorMsg, [
-        { text: strings.ok },
-      ]);
-      // Note: typed inputs (quantity, note, asset) are intentionally NOT cleared!
-    } finally {
-      setSubmitting(false);
+      setSubmitError(res.message);
     }
   };
 
@@ -495,8 +502,13 @@ export default function StockTransactionScreen({
           </View>
         ) : null}
 
-        {/* Submit Button */}
+        {/* Submit Button & Status Indicator */}
         <View style={styles.submitContainer}>
+          <ActionStatus
+            status={actionStatus}
+            errorMessage={actionError}
+            onRetry={retryAction}
+          />
           <PrimaryButton
             title={isStockIn ? strings.recordStockIn : strings.recordStockOut}
             onPress={handleSubmit}

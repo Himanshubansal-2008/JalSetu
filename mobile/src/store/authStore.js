@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
 import apiClient, { registerUnauthorizedHandler, reset401Lock } from '../api/apiClient';
 
-export const useAuthStore = create((set, get) => ({
+export const useAuthStore = create((set, _get) => ({
   user: null,
   gp: null,
   loading: true,

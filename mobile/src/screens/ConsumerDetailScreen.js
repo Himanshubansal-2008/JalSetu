@@ -8,7 +8,7 @@ import React, { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
@@ -244,195 +244,10 @@ export default function ConsumerDetailScreen({ route, navigation }) {
     );
   }
 
-  return (
-    <>
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => fetchConsumer({ isRefresh: true })}
-            colors={[colors.primary]}
-          />
-        }
-      >
-      {/* Loading state */}
-      {loading && !consumer ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      ) : error && !consumer ? (
-        <View style={styles.errorContainer}>
-          <Ionicons
-            name="alert-circle-outline"
-            size={40}
-            color={colors.danger}
-            style={{ marginBottom: spacing.sm }}
-          />
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={() => fetchConsumer()}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Retry fetching consumer details"
-          >
-            <Text style={styles.retryButtonText}>{strings.retry || 'Retry'}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : consumer ? (
-        <>
-          {/* Error Banner when refreshed */}
-          {error ? (
-            <View style={styles.errorBanner}>
-              <Ionicons
-                name="alert-circle-outline"
-                size={18}
-                color={colors.danger}
-                style={{ marginRight: spacing.xs }}
-              />
-              <Text style={styles.errorText}>{error}</Text>
-              <TouchableOpacity
-                style={styles.retryMiniButton}
-                onPress={() => fetchConsumer()}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.retryMiniButtonText}>{strings.retry || 'Retry'}</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
 
-          {/* 1. Consumer Profile Card */}
-          <View style={[styles.profileCard, isInactive && styles.profileCardInactive]}>
-            <View style={styles.profileHeaderRow}>
-              <View style={styles.nameContainer}>
-                <Text style={styles.consumerName}>{consumer.name}</Text>
-                <View style={styles.houseBadge}>
-                  <Text style={styles.houseBadgeText}>{consumer.houseNumber}</Text>
-                </View>
-              </View>
-
-              {isInactive ? (
-                <View style={styles.inactiveBadge}>
-                  <Text style={styles.inactiveBadgeText}>
-                    {strings.inactiveStatus}
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.activeBadge}>
-                  <Text style={styles.activeBadgeText}>
-                    {strings.activeStatus}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* Phone Number */}
-            {consumer.phone ? (
-              <TouchableOpacity
-                style={styles.phoneRow}
-                onPress={() => Linking.openURL(`tel:${consumer.phone}`)}
-                activeOpacity={0.7}
-              >
-                <Ionicons
-                  name="call-outline"
-                  size={15}
-                  color={colors.primary}
-                  style={{ marginRight: 6 }}
-                />
-                <Text style={styles.phoneText}>{consumer.phone}</Text>
-                <Ionicons
-                  name="open-outline"
-                  size={13}
-                  color={colors.muted}
-                  style={{ marginLeft: 4 }}
-                />
-              </TouchableOpacity>
-            ) : null}
-
-            {/* Monthly Tariff */}
-            <View style={styles.tariffRow}>
-              <Text style={styles.tariffLabel}>{strings.monthlyTariff}:</Text>
-              <Text style={styles.tariffValue}>
-                {formatPaiseToRupees(consumer.monthlyChargePaise)}
-                <Text style={styles.tariffSuffix}>{strings.monthlyRateSuffix}</Text>
-              </Text>
-            </View>
-          </View>
-
-          {/* 2. Total Pending Dues Summary Card */}
-          <View style={styles.duesSummaryCard}>
-            {/* Pending Dues Box */}
-            <View
-              style={[
-                styles.duesBox,
-                totalDues > 0 ? styles.duesBoxPending : styles.duesBoxCleared,
-              ]}
-            >
-              <View style={styles.duesBoxHeader}>
-                <Ionicons
-                  name={totalDues > 0 ? 'alert-circle' : 'checkmark-circle'}
-                  size={18}
-                  color={totalDues > 0 ? tones.danger.fg : tones.success.fg}
-                  style={{ marginRight: 6 }}
-                />
-                <Text style={styles.duesBoxTitle}>
-                  {strings.totalPendingDues}
-                </Text>
-              </View>
-
-              <Text
-                style={[
-                  styles.duesBoxAmount,
-                  { color: totalDues > 0 ? tones.danger.fg : tones.success.fg },
-                ]}
-              >
-                {totalDues > 0
-                  ? formatPaiseToRupees(totalDues)
-                  : `${formatPaiseToRupees(0)} (${strings.allClear})`}
-              </Text>
-            </View>
-
-            {/* Paid Summary Row */}
-            <View style={styles.paidRow}>
-              <Text style={styles.paidLabel}>{strings.totalPaid}:</Text>
-              <Text style={styles.paidValue}>
-                {formatPaiseToRupees(totalPaid)}
-              </Text>
-            </View>
-          </View>
-
-          {/* 3. Chronological Bills List (Billing History) */}
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionTitleWithIcon}>
-              <Ionicons
-                name="receipt-outline"
-                size={18}
-                color={colors.primary}
-                style={{ marginRight: 6 }}
-              />
-              <Text style={styles.sectionTitle}>{strings.billingHistory}</Text>
-            </View>
-            <View style={styles.billsCountBadge}>
-              <Text style={styles.billsCountText}>{bills.length}</Text>
-            </View>
-          </View>
-
-          {bills.length === 0 ? (
-            <View style={styles.emptyBillsCard}>
-              <Ionicons
-                name="document-text-outline"
-                size={40}
-                color={colors.muted}
-                style={{ marginBottom: spacing.xs }}
-              />
-              <Text style={styles.emptyBillsText}>{strings.noBillsYet}</Text>
-            </View>
-          ) : (
-            bills.map((bill) => {
+  const renderItem = ({ item: bill }) => {
               const isPaid = bill.status === 'PAID';
-              const isPending = bill.status === 'PENDING';
+              const _isPending = bill.status === 'PENDING';
               const isCancelled = bill.status === 'CANCELLED';
               const isWaived = bill.status === 'WAIVED';
 
@@ -698,12 +513,207 @@ export default function ConsumerDetailScreen({ route, navigation }) {
                   </View>
                 </View>
               );
-            })
-          )}
+  };
+
+  const renderEmpty = () => (
+    <View style={styles.emptyBillsCard}>
+      <Ionicons
+        name="document-text-outline"
+        size={40}
+        color={colors.muted}
+        style={{ marginBottom: spacing.xs }}
+      />
+      <Text style={styles.emptyBillsText}>{strings.noBillsYet}</Text>
+    </View>
+  );
+
+  const renderHeader = () => (
+    <>
+      {/* Loading state */}
+      {loading && !consumer ? (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : error && !consumer ? (
+        <View style={styles.errorContainer}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={40}
+            color={colors.danger}
+            style={{ marginBottom: spacing.sm }}
+          />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={() => fetchConsumer()}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Retry fetching consumer details"
+          >
+            <Text style={styles.retryButtonText}>{strings.retry || 'Retry'}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : consumer ? (
+        <>
+          {/* Error Banner when refreshed */}
+          {error ? (
+            <View style={styles.errorBanner}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={18}
+                color={colors.danger}
+                style={{ marginRight: spacing.xs }}
+              />
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.retryMiniButton}
+                onPress={() => fetchConsumer()}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.retryMiniButtonText}>{strings.retry || 'Retry'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {/* 1. Consumer Profile Card */}
+          <View style={[styles.profileCard, isInactive && styles.profileCardInactive]}>
+            <View style={styles.profileHeaderRow}>
+              <View style={styles.nameContainer}>
+                <Text style={styles.consumerName}>{consumer.name}</Text>
+                <View style={styles.houseBadge}>
+                  <Text style={styles.houseBadgeText}>{consumer.houseNumber}</Text>
+                </View>
+              </View>
+
+              {isInactive ? (
+                <View style={styles.inactiveBadge}>
+                  <Text style={styles.inactiveBadgeText}>
+                    {strings.inactiveStatus}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.activeBadge}>
+                  <Text style={styles.activeBadgeText}>
+                    {strings.activeStatus}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Phone Number */}
+            {consumer.phone ? (
+              <TouchableOpacity
+                style={styles.phoneRow}
+                onPress={() => Linking.openURL(`tel:${consumer.phone}`)}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name="call-outline"
+                  size={15}
+                  color={colors.primary}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={styles.phoneText}>{consumer.phone}</Text>
+                <Ionicons
+                  name="open-outline"
+                  size={13}
+                  color={colors.muted}
+                  style={{ marginLeft: 4 }}
+                />
+              </TouchableOpacity>
+            ) : null}
+
+            {/* Monthly Tariff */}
+            <View style={styles.tariffRow}>
+              <Text style={styles.tariffLabel}>{strings.monthlyTariff}:</Text>
+              <Text style={styles.tariffValue}>
+                {formatPaiseToRupees(consumer.monthlyChargePaise)}
+                <Text style={styles.tariffSuffix}>{strings.monthlyRateSuffix}</Text>
+              </Text>
+            </View>
+          </View>
+
+          {/* 2. Total Pending Dues Summary Card */}
+          <View style={styles.duesSummaryCard}>
+            {/* Pending Dues Box */}
+            <View
+              style={[
+                styles.duesBox,
+                totalDues > 0 ? styles.duesBoxPending : styles.duesBoxCleared,
+              ]}
+            >
+              <View style={styles.duesBoxHeader}>
+                <Ionicons
+                  name={totalDues > 0 ? 'alert-circle' : 'checkmark-circle'}
+                  size={18}
+                  color={totalDues > 0 ? tones.danger.fg : tones.success.fg}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={styles.duesBoxTitle}>
+                  {strings.totalPendingDues}
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.duesBoxAmount,
+                  { color: totalDues > 0 ? tones.danger.fg : tones.success.fg },
+                ]}
+              >
+                {totalDues > 0
+                  ? formatPaiseToRupees(totalDues)
+                  : `${formatPaiseToRupees(0)} (${strings.allClear})`}
+              </Text>
+            </View>
+
+            {/* Paid Summary Row */}
+            <View style={styles.paidRow}>
+              <Text style={styles.paidLabel}>{strings.totalPaid}:</Text>
+              <Text style={styles.paidValue}>
+                {formatPaiseToRupees(totalPaid)}
+              </Text>
+            </View>
+          </View>
+
+          {/* 3. Chronological Bills List (Billing History) */}
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.sectionTitleWithIcon}>
+              <Ionicons
+                name="receipt-outline"
+                size={18}
+                color={colors.primary}
+                style={{ marginRight: 6 }}
+              />
+              <Text style={styles.sectionTitle}>{strings.billingHistory}</Text>
+            </View>
+            <View style={styles.billsCountBadge}>
+              <Text style={styles.billsCountText}>{bills.length}</Text>
+            </View>
+          </View>
+
         </>
       ) : null}
-    </ScrollView>
+    </>
+  );
 
+  return (
+    <>
+      <FlatList
+        data={consumer ? bills : []}
+        keyExtractor={(bill) => String(bill.id)}
+        renderItem={renderItem}
+        ListHeaderComponent={renderHeader}
+        ListEmptyComponent={consumer ? renderEmpty : null}
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchConsumer({ isRefresh: true })}
+            colors={[colors.primary]}
+          />
+        }
+      />
     {/* Pay Bill Modal */}
     <PayBillModal
       visible={payModalVisible}

@@ -28,7 +28,7 @@ export default function GpInspectionModal({
   gp,
   onClose,
   onApproveSuccess,
-  navigation,
+  _navigation,
 }) {
   const [detailedGp, setDetailedGp] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);

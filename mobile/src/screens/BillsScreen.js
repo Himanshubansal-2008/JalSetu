@@ -94,7 +94,7 @@ function formatPaidDateShort(dateVal) {
   });
 }
 
-export default function BillsScreen({ navigation, route }) {
+export default function BillsScreen({ navigation: _navigation, route }) {
   const user = useAuthStore((state) => state.user);
   const isAdmin =
     user?.role === 'ADMIN' ||
@@ -357,7 +357,7 @@ export default function BillsScreen({ navigation, route }) {
   // Render Bill Card
   const renderBillCard = ({ item }) => {
     const isPaid = item.status === 'PAID';
-    const isPending = item.status === 'PENDING';
+    const _isPending = item.status === 'PENDING';
     const isCancelled = item.status === 'CANCELLED';
     const isWaived = item.status === 'WAIVED';
 

@@ -8,7 +8,7 @@ import React, { useState, useRef, useCallback, useLayoutEffect } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
@@ -88,6 +88,9 @@ export default function CashBookScreen({ route, navigation }) {
   const [cashbook, setCashbook] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
 
   // Opening balance edit modal state
@@ -108,13 +111,16 @@ export default function CashBookScreen({ route, navigation }) {
 
   // Main data fetch
   const fetchCashbook = useCallback(
-    async ({ isRefresh = false } = {}) => {
+    async ({ isRefresh = false, nextPage = null } = {}) => {
       if (!isAdmin) return;
 
+      const targetPage = nextPage || 1;
       const currentReqId = ++requestIdRef.current;
 
       if (isRefresh) {
         setRefreshing(true);
+      } else if (nextPage) {
+        setLoadingMore(true);
       } else if (!hasDataRef.current) {
         setInitialLoading(true);
       }
@@ -122,8 +128,8 @@ export default function CashBookScreen({ route, navigation }) {
 
       try {
         const params = {
-          page: 1,
-          limit: 100,
+          page: targetPage,
+          limit: 50,
         };
         if (periodMode === 'MONTH') {
           params.month = selectedMonth;
@@ -137,8 +143,22 @@ export default function CashBookScreen({ route, navigation }) {
         const response = await apiClient.get('/finance/cashbook', { params });
         if (currentReqId !== requestIdRef.current) return;
 
-        setCashbook(response.data);
-        hasDataRef.current = true;
+        const data = response.data;
+        const newEntries = data?.entries ?? data?.items ?? [];
+
+        if (nextPage && nextPage > 1) {
+          setCashbook((prev) => ({
+            ...data,
+            entries: [...(prev?.entries ?? prev?.items ?? []), ...newEntries],
+          }));
+          setPage(targetPage);
+          setHasMore(newEntries.length >= 50);
+        } else {
+          setCashbook(data);
+          setPage(1);
+          setHasMore(newEntries.length >= 50);
+          hasDataRef.current = true;
+        }
       } catch (err) {
         if (currentReqId !== requestIdRef.current) return;
         setError(getErrorMessage(err));
@@ -146,6 +166,7 @@ export default function CashBookScreen({ route, navigation }) {
         if (currentReqId === requestIdRef.current) {
           setInitialLoading(false);
           setRefreshing(false);
+          setLoadingMore(false);
         }
       }
     },
@@ -229,19 +250,13 @@ export default function CashBookScreen({ route, navigation }) {
     }
   };
 
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={handleRefresh}
-          colors={[colors.primary]}
-          tintColor={colors.primary}
-        />
-      }
-    >
+  const handleEndReached = () => {
+    if (loadingMore || refreshing || initialLoading || !hasMore) return;
+    fetchCashbook({ nextPage: page + 1 });
+  };
+
+  const renderHeader = () => (
+    <>
       {/* 1. Period Selector Toggle (Month vs. Custom Range) */}
       <View style={styles.periodToggleWrapper}>
         <TouchableOpacity
@@ -379,206 +394,29 @@ export default function CashBookScreen({ route, navigation }) {
         </Text>
       </View>
 
-      {/* 4. Chronological Ledger List */}
+      {/* Section Header */}
       <View style={styles.ledgerSection}>
         <Text style={styles.sectionHeaderTitle}>
           Ledger Transactions ({entries.length})
         </Text>
-
-        {entries.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="receipt-outline" size={40} color={colors.muted} />
-            <Text style={styles.emptyText}>{strings.noCashbookEntries}</Text>
-          </View>
-        ) : (
-          entries.map((entry) => {
-            const isReceipt = entry.type === 'RECEIPT';
-            const isVoided = Boolean(entry.voided || entry.status === 'VOIDED');
-            const displayDate =
-              formatDisplay(entry.date) || isoToDateString(entry.date);
-
-            return (
-              <TouchableOpacity
-                key={entry.id}
-                style={[
-                  styles.entryRowCard,
-                  isVoided && styles.entryRowCardVoided,
-                ]}
-                onPress={() =>
-                  navigation.navigate('LedgerEntryDetail', {
-                    id: entry.id,
-                    entry,
-                  })
-                }
-                activeOpacity={0.7}
-              >
-                {/* Top Row: Date & Running Balance / VOIDED badge */}
-                <View style={styles.entryRowTop}>
-                  <View style={styles.entryDateChip}>
-                    <Ionicons
-                      name="time-outline"
-                      size={12}
-                      color={colors.muted}
-                      style={{ marginRight: 4 }}
-                    />
-                    <Text style={styles.entryDateText}>{displayDate}</Text>
-                  </View>
-
-                  {isVoided ? (
-                    <View style={styles.voidedRowBadges}>
-                      <View style={styles.voidedBadge}>
-                        <Text style={styles.voidedBadgeText}>VOIDED</Text>
-                      </View>
-                      <View style={styles.voidedBalanceBadge}>
-                        <Text style={styles.voidedBalanceText}>Excluded from balance</Text>
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={styles.runningBalanceBadge}>
-                      <Text style={styles.runningBalanceText}>
-                        {strings.runningBalancePrefix}{' '}
-                        <Text style={{ fontWeight: '700' }}>
-                          {formatPaiseToRupees(entry.runningBalancePaise)}
-                        </Text>
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {/* Main Row: Category, Icon, Mode, and Amount */}
-                <View style={styles.entryRowMain}>
-                  <View style={styles.entryIconAndCat}>
-                    <View
-                      style={[
-                        styles.entryTypeCircle,
-                        isVoided
-                          ? styles.entryTypeCircleVoided
-                          : {
-                              backgroundColor: isReceipt
-                                ? tones.success.bg
-                                : tones.danger.bg,
-                            },
-                      ]}
-                    >
-                      <Ionicons
-                        name={
-                          isVoided
-                            ? 'close'
-                            : isReceipt
-                            ? 'arrow-down'
-                            : 'arrow-up'
-                        }
-                        size={14}
-                        color={
-                          isVoided
-                            ? colors.muted
-                            : isReceipt
-                            ? tones.success.fg
-                            : tones.danger.fg
-                        }
-                      />
-                    </View>
-                    <View style={styles.entryCategoryWrapper}>
-                      <Text
-                        style={[
-                          styles.entryCategoryText,
-                          isVoided && styles.entryCategoryTextVoided,
-                        ]}
-                      >
-                        {entry.category}
-                      </Text>
-                      {entry.mode ? (
-                        <View style={styles.modeMiniPill}>
-                          <Text style={styles.modeMiniPillText}>
-                            {entry.mode}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </View>
-
-                  <View style={styles.entryAmountContainer}>
-                    <Text
-                      style={[
-                        styles.entryAmountText,
-                        isVoided
-                          ? styles.entryAmountTextVoided
-                          : {
-                              color: isReceipt
-                                ? tones.success.fg
-                                : tones.danger.fg,
-                            },
-                      ]}
-                    >
-                      {isVoided ? '' : isReceipt ? '+' : '-'}
-                      {formatPaiseToRupees(entry.amountPaise || entry.amount)}
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={colors.muted}
-                      style={{ marginLeft: 4 }}
-                    />
-                  </View>
-                </View>
-
-                {/* Sub details: Linked Asset, Reference, Description, Void Reason */}
-                {(entry.asset || entry.reference || entry.description || (isVoided && entry.voidReason)) && (
-                  <View style={styles.entrySubDetails}>
-                    {isVoided && entry.voidReason ? (
-                      <View style={styles.voidReasonSubRow}>
-                        <Ionicons
-                          name="information-circle-outline"
-                          size={12}
-                          color={tones.danger.fg}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={styles.voidReasonSubText}>
-                          Reason: {entry.voidReason}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {entry.asset ? (
-                      <View style={styles.subDetailItem}>
-                        <Ionicons
-                          name="cube-outline"
-                          size={13}
-                          color={colors.primary}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={styles.assetNameText}>
-                          {entry.asset.name} • {typeLabel(entry.asset.type)}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {entry.reference ? (
-                      <View style={styles.subDetailItem}>
-                        <Ionicons
-                          name="pricetag-outline"
-                          size={12}
-                          color={colors.muted}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={styles.subDetailText}>
-                          Ref: {entry.reference}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {entry.description ? (
-                      <Text style={styles.subDescriptionText} numberOfLines={2}>
-                        {entry.description}
-                      </Text>
-                    ) : null}
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })
-        )}
       </View>
+    </>
+  );
+
+  const renderEmpty = () => (
+    <View style={styles.emptyContainer}>
+      <Ionicons name="receipt-outline" size={40} color={colors.muted} />
+      <Text style={styles.emptyText}>{strings.noCashbookEntries}</Text>
+    </View>
+  );
+
+  const renderFooter = () => (
+    <>
+      {loadingMore ? (
+        <View style={{ paddingVertical: spacing.md, alignItems: 'center' }}>
+          <ActivityIndicator size="small" color={colors.primary} />
+        </View>
+      ) : null}
 
       {/* 5. Totals & Closing Balance Summary Footer */}
       <View style={styles.summaryFooterCard}>
@@ -624,7 +462,210 @@ export default function CashBookScreen({ route, navigation }) {
           </Text>
         </View>
       </View>
+    </>
+  );
 
+  const renderItem = ({ item: entry }) => {
+    const isReceipt = entry.type === 'RECEIPT';
+    const isVoided = Boolean(entry.voided || entry.status === 'VOIDED');
+    const displayDate =
+      formatDisplay(entry.date) || isoToDateString(entry.date);
+
+    return (
+      <TouchableOpacity
+        key={entry.id}
+        style={[
+          styles.entryRowCard,
+          isVoided && styles.entryRowCardVoided,
+        ]}
+        onPress={() =>
+          navigation.navigate('LedgerEntryDetail', {
+            id: entry.id,
+            entry,
+          })
+        }
+        activeOpacity={0.7}
+      >
+        {/* Top Row: Date & Running Balance / VOIDED badge */}
+        <View style={styles.entryRowTop}>
+          <View style={styles.entryDateChip}>
+            <Ionicons
+              name="time-outline"
+              size={12}
+              color={colors.muted}
+              style={{ marginRight: 4 }}
+            />
+            <Text style={styles.entryDateText}>{displayDate}</Text>
+          </View>
+
+          {isVoided ? (
+            <View style={styles.voidedRowBadges}>
+              <View style={styles.voidedBadge}>
+                <Text style={styles.voidedBadgeText}>VOIDED</Text>
+              </View>
+              <View style={styles.voidedBalanceBadge}>
+                <Text style={styles.voidedBalanceText}>Excluded from balance</Text>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.runningBalanceBadge}>
+              <Text style={styles.runningBalanceText}>
+                {strings.runningBalancePrefix}{' '}
+                <Text style={{ fontWeight: '700' }}>
+                  {formatPaiseToRupees(entry.runningBalancePaise)}
+                </Text>
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Main Row: Category, Icon, Mode, and Amount */}
+        <View style={styles.entryRowMain}>
+          <View style={styles.entryIconAndCat}>
+            <View
+              style={[
+                styles.entryTypeCircle,
+                isVoided
+                  ? styles.entryTypeCircleVoided
+                  : {
+                      backgroundColor: isReceipt
+                        ? tones.success.bg
+                        : tones.danger.bg,
+                    },
+              ]}
+            >
+              <Ionicons
+                name={
+                  isVoided
+                    ? 'close'
+                    : isReceipt
+                    ? 'arrow-down'
+                    : 'arrow-up'
+                }
+                size={14}
+                color={
+                  isVoided
+                    ? colors.muted
+                    : isReceipt
+                    ? tones.success.fg
+                    : tones.danger.fg
+                }
+              />
+            </View>
+            <View>
+              <Text style={styles.entryCategoryText}>
+                {entry.category}
+              </Text>
+              {entry.mode ? (
+                <Text style={styles.entryModeText}>
+                  {entry.mode}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.entryAmountContainer}>
+            <Text
+              style={[
+                styles.entryAmountText,
+                isVoided
+                  ? styles.entryAmountTextVoided
+                  : {
+                      color: isReceipt
+                        ? tones.success.fg
+                        : tones.danger.fg,
+                    },
+              ]}
+            >
+              {isVoided ? '' : isReceipt ? '+' : '-'}
+              {formatPaiseToRupees(entry.amountPaise || entry.amount)}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={colors.muted}
+              style={{ marginLeft: 4 }}
+            />
+          </View>
+        </View>
+
+        {/* Sub details: Linked Asset, Reference, Description, Void Reason */}
+        {(entry.asset || entry.reference || entry.description || (isVoided && entry.voidReason)) && (
+          <View style={styles.entrySubDetails}>
+            {isVoided && entry.voidReason ? (
+              <View style={styles.voidReasonSubRow}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={12}
+                  color={tones.danger.fg}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={styles.voidReasonSubText}>
+                  Reason: {entry.voidReason}
+                </Text>
+              </View>
+            ) : null}
+
+            {entry.asset ? (
+              <View style={styles.subDetailItem}>
+                <Ionicons
+                  name="cube-outline"
+                  size={13}
+                  color={colors.primary}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={styles.assetNameText}>
+                  {entry.asset.name} • {typeLabel(entry.asset.type)}
+                </Text>
+              </View>
+            ) : null}
+
+            {entry.reference ? (
+              <View style={styles.subDetailItem}>
+                <Ionicons
+                  name="pricetag-outline"
+                  size={12}
+                  color={colors.muted}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={styles.subDetailText}>
+                  Ref: {entry.reference}
+                </Text>
+              </View>
+            ) : null}
+
+            {entry.description ? (
+              <Text style={styles.subDescriptionText} numberOfLines={2}>
+                {entry.description}
+              </Text>
+            ) : null}
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      <FlatList
+        data={entries}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={renderItem}
+        ListHeaderComponent={renderHeader}
+        ListEmptyComponent={renderEmpty}
+        ListFooterComponent={renderFooter}
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.5}
+        contentContainerStyle={styles.contentContainer}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
+      />
       {/* Edit Opening Balance Modal */}
       <Modal
         visible={editObModalVisible}
@@ -693,7 +734,7 @@ export default function CashBookScreen({ route, navigation }) {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+    </View>
   );
 }
 

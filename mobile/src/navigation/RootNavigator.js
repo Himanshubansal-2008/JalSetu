@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -14,6 +14,8 @@ import { colors } from '../theme';
 import {
   requestNotificationPermissions,
   registerNotificationNavigation,
+  handleColdStartNotification,
+  consumePendingNotificationTarget,
   startAlertPolling,
   stopAlertPolling,
 } from '../services/notificationService';
@@ -49,6 +51,25 @@ export default function RootNavigator() {
     };
   }, [user]);
 
+  // Handle cold-start notification tap and consume pending post-login notification target
+  useEffect(() => {
+    if (!loading && navigationRef.isReady()) {
+      handleColdStartNotification(navigationRef);
+      if (user) {
+        consumePendingNotificationTarget(navigationRef);
+      }
+    }
+  }, [loading, user]);
+
+  const onNavigationReady = useCallback(() => {
+    if (!loading) {
+      handleColdStartNotification(navigationRef);
+      if (user) {
+        consumePendingNotificationTarget(navigationRef);
+      }
+    }
+  }, [loading, user]);
+
   // Show centered loading spinner while checking persisted token
   if (loading) {
     return (
@@ -70,7 +91,7 @@ export default function RootNavigator() {
   );
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer ref={navigationRef} onReady={onNavigationReady}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {!user ? (
           <>

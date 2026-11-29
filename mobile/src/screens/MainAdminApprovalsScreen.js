@@ -31,7 +31,7 @@ import ErrorBanner from '../components/ErrorBanner';
 import StatusBadge from '../components/StatusBadge';
 import { colors, tones, spacing, radius } from '../theme';
 
-export default function MainAdminApprovalsScreen({ navigation }) {
+export default function MainAdminApprovalsScreen({ navigation: _navigation }) {
   const [pendingGps, setPendingGps] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

@@ -8,7 +8,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  FlatList,
   RefreshControl,
   ActivityIndicator,
   Alert,
@@ -407,14 +407,47 @@ export default function AssetDetailScreen({ route, navigation }) {
     }
   };
 
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.scrollContent}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-      }
-    >
+  const renderItem = ({ item: event, index }) => {
+    const eventKind = event.kind || 'NOTE';
+    const eventDateStr = formatDateTime(
+      event.createdAt || event.timestamp
+    );
+    const authorName =
+      event.authorName ||
+      event.createdBy?.name ||
+      strings.unknownUser;
+    const formattedNote = formatEventNote(event.note, eventKind);
+
+    return (
+      <View style={styles.historyItemCardContainer}>
+        <TimelineItem
+          key={event.id || String(index)}
+          title={strings[eventKindLabelKey(eventKind)] || eventKind}
+          tone={eventKindTone(eventKind)}
+          dateTime={eventDateStr}
+          note={formattedNote}
+          author={authorName}
+          photoUrl={event.photoUrl}
+          isLast={index === events.length - 1}
+        />
+      </View>
+    );
+  };
+
+  const renderEmpty = () => null;
+
+  const renderFooter = () => (
+    <View style={styles.historyFooterContainer}>
+      {eventCount === 50 ? (
+        <Text style={styles.maxHistoryLimitText}>
+          {strings.showingLatest50Entries}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  const renderHeader = () => (
+    <>
       {/* Dismissible reload error banner */}
       {reloadError ? (
         <View style={styles.reloadErrorBanner}>
@@ -722,7 +755,7 @@ export default function AssetDetailScreen({ route, navigation }) {
       ) : null}
 
       {/* f) History Section */}
-      <View style={styles.sectionCard}>
+      <View style={styles.historyHeaderCard}>
         <View style={styles.historySectionHeaderRow}>
           <Text style={styles.sectionTitle}>
             {eventCount > 0
@@ -750,46 +783,62 @@ export default function AssetDetailScreen({ route, navigation }) {
           <Text style={styles.mutedPlaceholderText}>
             {strings.noHistoryYet}
           </Text>
-        ) : (
-          <View style={styles.timelineList}>
-            {events.map((event, index) => {
-              const eventKind = event.kind || 'NOTE';
-              const eventDateStr = formatDateTime(
-                event.createdAt || event.timestamp
-              );
-              const authorName =
-                event.authorName ||
-                event.createdBy?.name ||
-                strings.unknownUser;
-              const formattedNote = formatEventNote(event.note, eventKind);
-
-              return (
-                <TimelineItem
-                  key={event.id || String(index)}
-                  title={strings[eventKindLabelKey(eventKind)] || eventKind}
-                  tone={eventKindTone(eventKind)}
-                  dateTime={eventDateStr}
-                  note={formattedNote}
-                  author={authorName}
-                  photoUrl={event.photoUrl}
-                  isLast={index === events.length - 1}
-                />
-              );
-            })}
-
-            {eventCount === 50 ? (
-              <Text style={styles.maxHistoryLimitText}>
-                {strings.showingLatest50Entries}
-              </Text>
-            ) : null}
-          </View>
-        )}
+        ) : null}
       </View>
-    </ScrollView>
+    </>
+  );
+
+  return (
+    <FlatList
+      data={events}
+      keyExtractor={(event) => String(event.id || event.timestamp)}
+      renderItem={renderItem}
+      ListHeaderComponent={renderHeader}
+      ListEmptyComponent={renderEmpty}
+      ListFooterComponent={renderFooter}
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
+  historyHeaderCard: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: radius.md,
+    borderTopRightRadius: radius.md,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    paddingBottom: spacing.sm,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  historyItemCardContainer: {
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.lg,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.border,
+  },
+  historyFooterContainer: {
+    backgroundColor: colors.white,
+    borderBottomLeftRadius: radius.md,
+    borderBottomRightRadius: radius.md,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+    marginBottom: spacing.md,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,

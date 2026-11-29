@@ -142,7 +142,7 @@ export default function ManageWorkersScreen({ navigation }) {
     [updatingWorkerId]
   );
 
-  const mutateWorkerStatus = async (workerId, nextStatus, workerName) => {
+  const mutateWorkerStatus = async (workerId, nextStatus, _workerName) => {
     setUpdatingWorkerId(workerId);
     try {
       const response = await apiClient.patch(`/workers/${workerId}/status`, {
