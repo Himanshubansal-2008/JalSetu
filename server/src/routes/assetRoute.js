@@ -1,5 +1,6 @@
 const express = require('express');
 const { authenticate, requireRole, requireAdmin } = require('../middleware/authMiddleware');
+const { idempotencyMiddleware } = require('../middleware/idempotencyMiddleware');
 const {
   createAsset,
   listAssets,
@@ -20,7 +21,7 @@ router.post('/', createAsset);
 router.get('/', listAssets);
 router.get('/:id', getAsset);
 router.patch('/:id', updateAsset);
-router.post('/:id/events', addAssetEvent);
+router.post('/:id/events', idempotencyMiddleware, addAssetEvent);
 
 // Admin-only delete endpoint
 router.delete('/:id', requireAdmin, deleteAsset);

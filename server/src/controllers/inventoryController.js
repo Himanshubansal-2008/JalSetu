@@ -6,6 +6,7 @@ const {
   listInventoryQuerySchema,
   stockInSchema,
   stockOutSchema,
+  calculateStockForecast,
 } = require('../utils/inventoryUtil');
 const { parsePagination } = require('../utils/paginationUtil');
 
@@ -462,9 +463,63 @@ async function stockOut(req, res, next) {
   }
 }
 
+/**
+ * GET /api/inventory/:id/forecast
+ * Calculates rolling 90-day moving average stock-out forecast for an item.
+ * Scoped by req.user.gpId, accessible to both ADMIN and WORKER.
+ */
+async function getInventoryForecast(req, res, next) {
+  try {
+    const parsedId = idParamSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      return res.status(400).json({ error: 'Invalid item id' });
+    }
+
+    const { id } = req.params;
+
+    const item = await prisma.inventoryItem.findFirst({
+      where: {
+        id,
+        gpId: req.user.gpId,
+      },
+    });
+
+    if (!item) {
+      return res.status(404).json({ error: 'Inventory item not found' });
+    }
+
+    const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const outTxns = await prisma.stockTxn.findMany({
+      where: {
+        itemId: id,
+        type: 'OUT',
+        createdAt: {
+          gte: ninetyDaysAgo,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        quantity: true,
+        createdAt: true,
+      },
+    });
+
+    const forecast = calculateStockForecast(item, outTxns);
+
+    return res.status(200).json({
+      forecast,
+      ...forecast,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   listInventoryItems,
   getInventoryItem,
+  getInventoryForecast,
   createInventoryItem,
   updateInventoryItem,
   deleteInventoryItem,

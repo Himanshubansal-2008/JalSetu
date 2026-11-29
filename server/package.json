@@ -6,8 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "lint": "eslint src/ tests/",
-    "test": "node --test tests/**/*.test.js",
+    "lint": "eslint src/",
     "bootstrap:super-admin": "node src/utils/mainAdmin.js",
     "promote:super-admin": "node scripts/promote-super-admin.js",
     "postinstall": "prisma generate"

@@ -1,5 +1,6 @@
 const express = require('express');
 const { authenticate, requireAdmin } = require('../middleware/authMiddleware');
+const { idempotencyMiddleware } = require('../middleware/idempotencyMiddleware');
 const {
   listBills,
   getDuesSummary,
@@ -42,7 +43,7 @@ router.post('/:id/waive', waiveBill);
 router.post('/:id/reopen', reopenBill);
 
 // Atomic Bill Payment: POST /api/bills/:id/pay
-router.post('/:id/pay', payBill);
+router.post('/:id/pay', idempotencyMiddleware, payBill);
 
 // Reverse Bill Payment: POST /api/bills/:id/unpay (or /reverse)
 router.post('/:id/unpay', unpayBill);

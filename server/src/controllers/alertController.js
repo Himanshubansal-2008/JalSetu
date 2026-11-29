@@ -1,9 +1,12 @@
-const prisma = require('../config/prisma');
+const prisma = require('../prisma');
 
 /**
  * GET /api/alerts
  * Returns live operational alerts (new/unresolved faulty assets, low stock consumables)
  * for the authenticated user's Gram Panchayat.
+ *
+ * Faulty assets are ordered by their actual fault/event occurrence date descending,
+ * rather than the static asset installation/creation date.
  */
 async function getAlerts(req, res, next) {
   try {
@@ -16,7 +19,7 @@ async function getAlerts(req, res, next) {
 
     const whereScope = gpId ? { gpId } : {};
 
-    const [faultyAssets, inventoryItems] = await Promise.all([
+    const [rawFaultyAssets, inventoryItems] = await Promise.all([
       prisma.asset.findMany({
         where: {
           ...whereScope,
@@ -40,8 +43,6 @@ async function getAlerts(req, res, next) {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
-        take: 10,
       }),
       prisma.inventoryItem.findMany({
         where: whereScope,
@@ -54,6 +55,23 @@ async function getAlerts(req, res, next) {
         },
       }),
     ]);
+
+    // Order faulty assets by latest fault event timestamp descending, falling back to asset creation
+    const faultyAssets = rawFaultyAssets
+      .map((asset) => {
+        const latestEvent = asset.events?.[0];
+        const faultTimestamp = latestEvent
+          ? new Date(latestEvent.createdAt).getTime()
+          : new Date(asset.createdAt).getTime();
+        return {
+          ...asset,
+          faultDate: latestEvent ? latestEvent.createdAt : asset.createdAt,
+          _faultTimestamp: faultTimestamp,
+        };
+      })
+      .sort((a, b) => b._faultTimestamp - a._faultTimestamp)
+      .map(({ _faultTimestamp, ...cleanAsset }) => cleanAsset)
+      .slice(0, 10);
 
     const lowStockItems = inventoryItems.filter(
       (item) => item.quantity <= item.reorderLevel
